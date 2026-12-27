@@ -1,3 +1,12 @@
 {
-    "prisma.pinToPrisma6": true
+  "prisma.pinToPrisma6": true,
+  "editor.formatOnSave": true,
+  "[typescript][javascript][css][json]": {
+    "editor.defaultFormatter": "prettier.prettier-vscode"
+  },
+  "[typescript][javascript]": {
+    "editor.codeActionsOnSave": {
+      "source.organizeImports": "explicit"
+    }
+  }
 }

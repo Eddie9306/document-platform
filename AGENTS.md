@@ -12,6 +12,7 @@ This repository is a B2B document-sharing and analytics SaaS, evolving toward do
 - Prefer full HTML responses for navigation, fragments for HTMX, and JSON only when needed by browser-side libraries or external integrations.
 - Do not add new infrastructure (Redis, queues, additional databases) until justified.
 - Do not claim that hiding a download button prevents copying. Analytics measures estimated active viewing, not verified reading.
+- Preserve the editor’s formatting and organized imports when editing existing files. Use the project’s pinned Prettier version and run `npm run format:check` before finishing code changes.
 - For code changes, inspect existing conventions and run applicable build, lint and tests. Document notable decisions and limitations.
 
 ## Initial implementation
