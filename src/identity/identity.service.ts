@@ -240,14 +240,31 @@ export class IdentityService {
       userId,
       role: { not: Role.Owner },
     };
-    const result =
-      role === undefined
-        ? await this.db.$transaction(async (tx) => {
-            await lockWorkspace(tx, access.workspace.id);
-            return tx.membership.deleteMany({ where });
-          })
-        : await this.db.membership.updateMany({ where, data: { role } });
-    if (!result.count) throw new NotFoundException();
+    await this.db.$transaction(async (tx) => {
+      await lockWorkspace(tx, access.workspace.id);
+      const current = await tx.membership.findFirst({
+        where,
+        select: { role: true },
+      });
+      if (!current) throw new NotFoundException();
+      if (current.role === role) return;
+      const result =
+        role === undefined
+          ? await tx.membership.deleteMany({ where })
+          : await tx.membership.updateMany({ where, data: { role } });
+      if (!result.count) throw new NotFoundException();
+      await tx.auditEvent.create({
+        data: {
+          workspaceId: access.workspace.id,
+          actorId: access.user.id,
+          targetId: userId,
+          action: role === undefined ? "MEMBER_REMOVED" : "MEMBER_ROLE_CHANGED",
+          changedFields: [
+            role === undefined ? current.role : current.role + " → " + role,
+          ],
+        },
+      });
+    });
   }
 }
 export type WorkspaceAccess = Awaited<ReturnType<IdentityService["access"]>>;

@@ -18,10 +18,10 @@
 </div>
 <% if (path.endsWith('/audit')) { %>
   <section class="panel tablewrap">
-    <div class="sectiontitle"><h2>Share link history</h2></div>
-    <% if (!events.length) { %><p class="empty">No share link changes on this page.</p><% } else { %>
+    <div class="sectiontitle"><h2>Workspace access history</h2></div>
+    <% if (!events.length) { %><p class="empty">No access changes on this page.</p><% } else { %>
     <table>
-      <thead><tr><th>Time (UTC)</th><th>Changed by</th><th>Action</th><th>Document and link</th></tr></thead>
+      <thead><tr><th>Time (UTC)</th><th>Changed by</th><th>Action</th><th>Affected resource</th></tr></thead>
       <tbody>
         <% for (const event of events) {
           const document=s.docs.find(d => d.id===event.documentId);
@@ -29,11 +29,12 @@
         %>
         <tr>
           <td><time datetime="<%= event.createdAt.toISOString() %>"><%= event.createdAt.toISOString().slice(0,19).replace('T',' ') %></time></td>
-          <td><%= event.actor?.name || 'Deleted account' %></td>
-          <td><%= {SHARE_LINK_CREATED:'Link created',SHARE_LINK_UPDATED:'Link updated',SHARE_LINK_REVOKED:'Link revoked'}[event.action] %>
+          <td><%= event.action === 'INVITATION_DELIVERY_FAILED' ? 'System' : event.actor?.name || 'Deleted account' %></td>
+          <td><%= {SHARE_LINK_CREATED:'Link created',SHARE_LINK_UPDATED:'Link updated',SHARE_LINK_REVOKED:'Link revoked',INVITATION_CREATED:'Invitation created',INVITATION_CANCELED:'Invitation canceled',INVITATION_DELIVERY_FAILED:'Invitation delivery failed',INVITATION_ACCEPTED:'Invitation accepted',MEMBER_ROLE_CHANGED:'Member role changed',MEMBER_REMOVED:'Member removed'}[event.action] %>
             <% if (event.changedFields.length) { %><small><%= event.changedFields.join(', ') %></small><% } %></td>
-          <td><% if (document) { %><a class="textlink" href="<%= base %>/documents/<%= document.id %>"><%= document.name %></a><% } else { %>Deleted document<% } %>
-            <small><%= share?.name || 'Share link' %> · <%= event.targetId %></small></td>
+          <td><% if (event.documentId) { %><% if (document) { %><a class="textlink" href="<%= base %>/documents/<%= document.id %>"><%= document.name %></a><% } else { %>Deleted document<% } %>
+            <small><%= share?.name || 'Share link' %> · <%= event.targetId %></small>
+          <% } else { %><%= event.action.startsWith('INVITATION_') ? 'Invitation' : memberNames.get(event.targetId) || 'Former member' %><small><%= event.targetId %></small><% } %></td>
         </tr>
         <% } %>
       </tbody>

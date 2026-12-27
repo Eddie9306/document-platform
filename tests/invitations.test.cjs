@@ -62,13 +62,17 @@ function issueFixture(
   const tx = {
     $queryRaw: async () => [],
     membership: { findFirst: async () => (exists ? { id: "member" } : null) },
-    invitation: { deleteMany: async () => ({ count: 0 }), createMany: insert },
+    invitation: {
+      deleteMany: (args) => (args.where.digest ? cleanup(args) : { count: 0 }),
+      createMany: insert,
+    },
+    auditEvent: { create: t.mock.fn() },
   };
   const service = new InvitationsService(
     { $transaction: (fn) => fn(tx), invitation: { deleteMany: cleanup } },
     { sendInvitation: send },
   );
-  return { insert, cleanup, send, service };
+  return { insert, cleanup, send, service, audit: tx.auditEvent.create };
 }
 
 test("an owner issues a seven-day invitation bound to the normalized email, workspace and role", async (t) => {
@@ -83,7 +87,9 @@ test("an owner issues a seven-day invitation bound to the normalized email, work
   assert.ok(
     +data.expiresAt >= before + week && +data.expiresAt <= Date.now() + week,
   );
+  assert.match(data.id, /^[0-9a-f-]{36}$/);
   assert.deepEqual(data, {
+    id: data.id,
     email,
     workspaceId: workspace.id,
     invitedBy: owner.user.id,
@@ -107,10 +113,16 @@ for (const [label, opts] of [
   });
 }
 test("a delivery failure removes only the invitation whose token failed", async (t) => {
-  const { service, send, cleanup } = issueFixture(t, { delivered: false });
+  const { service, send, cleanup, audit } = issueFixture(t, {
+    delivered: false,
+  });
   await assert.rejects(
     service.issue(owner, email, "Member"),
     ServiceUnavailableException,
+  );
+  assert.deepEqual(
+    audit.mock.calls.map((call) => call.arguments[0].data.action),
+    ["INVITATION_CREATED", "INVITATION_DELIVERY_FAILED"],
   );
   assert.deepEqual(cleanup.mock.calls[0].arguments, [
     { where: { digest: hash(send.mock.calls[0].arguments[2]) } },
@@ -120,12 +132,24 @@ test("a delivery failure removes only the invitation whose token failed", async 
 test("admin cancellation targets only member invitations in the current workspace", async (t) => {
   const remove = t.mock.fn(async () => ({ count: 1 }));
   const service = new InvitationsService(
-    { invitation: { deleteMany: remove } },
+    {
+      $transaction: (fn) =>
+        fn({
+          $queryRaw: async () => [],
+          invitation: {
+            findFirst: async () => ({ id: "invite" }),
+            deleteMany: remove,
+          },
+          auditEvent: { create: async () => {} },
+        }),
+    },
     {},
   );
   await service.cancel({ ...owner, role: "Admin" }, email.toUpperCase());
   assert.deepEqual(remove.mock.calls[0].arguments, [
-    { where: { workspaceId: workspace.id, email, role: "Member" } },
+    {
+      where: { workspaceId: workspace.id, email, role: "Member", id: "invite" },
+    },
   ]);
 });
 
@@ -139,6 +163,7 @@ for (const [label, matching, consumed] of [
     const remove = t.mock.fn(async () => ({ count: Number(consumed) }));
     const tx = {
       $queryRaw: async () => (matching ? [{ id: "guest" }] : []),
+      auditEvent: { create: t.mock.fn() },
       invitation: { deleteMany: remove },
       membership: {
         createMany: create,
@@ -153,6 +178,7 @@ for (const [label, matching, consumed] of [
       {
         invitation: {
           findFirst: async () => ({
+            id: "invite",
             workspaceId: workspace.id,
             email,
             role: "Admin",

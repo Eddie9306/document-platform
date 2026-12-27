@@ -858,6 +858,18 @@ test("workspace identity, private document uploads and Office previews", async (
   assert.equal((await request(expired.pathname + expired.search)).status, 410);
   assert.equal((await issue()).status, 200);
   assert.deepEqual(messages.at(-1).to, [bob.email]);
+  const pendingInvite = await db.invitation.findUniqueOrThrow({
+    where: { workspaceId_email: { workspaceId, email: bob.email } },
+  });
+  const inviteEvents = () =>
+    db.auditEvent.findMany({
+      where: { workspaceId, targetId: pendingInvite.id },
+      orderBy: { id: "asc" },
+    });
+  assert.deepEqual(
+    (await inviteEvents()).map((e) => e.action),
+    ["INVITATION_CREATED"],
+  );
   const invitation = invitationLink();
   const invitationToken = invitation.searchParams.get("token");
   assert.equal((await issue()).status, 409);
@@ -897,6 +909,13 @@ test("workspace identity, private document uploads and Office previews", async (
     data: { plan: "PRO" },
   });
   const accepted = await Promise.all([accept(bob.cookie), accept(bob.cookie)]);
+  const teamHistory = await inviteEvents();
+  assert.deepEqual(
+    teamHistory.map((e) => e.action),
+    ["INVITATION_CREATED", "INVITATION_ACCEPTED"],
+  );
+  assert.equal(teamHistory[1].actorId, bobUser.id);
+  assert.deepEqual(teamHistory[1].changedFields, ["Member"]);
   assert.deepEqual(accepted.map((r) => r.status).sort(), [303, 410]);
   assert.equal(
     accepted.find((r) => r.status === 303).headers.get("location"),
@@ -932,10 +951,41 @@ test("workspace identity, private document uploads and Office previews", async (
     ).status,
     403,
   );
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (
+        await own("/members/" + bobUser.id, {
+          method: "PATCH",
+          body: { role: "Admin" },
+        })
+      ).status,
+      200,
+    );
   assert.equal(
     (await own("/members/" + bobUser.id, { method: "DELETE" })).status,
     200,
   );
+  const memberEvents = await db.auditEvent.findMany({
+    where: { workspaceId, targetId: bobUser.id },
+    orderBy: { id: "asc" },
+  });
+  assert.deepEqual(
+    memberEvents.map((e) => e.action),
+    ["MEMBER_ROLE_CHANGED", "MEMBER_REMOVED"],
+  );
+  assert.deepEqual(
+    memberEvents.map((e) => e.changedFields),
+    [["Member → Admin"], ["Admin"]],
+  );
+  const teamPage = await (await own("/settings/audit")).text();
+  for (const label of [
+    "Invitation canceled",
+    "Invitation accepted",
+    "Member role changed",
+    "Member removed",
+  ])
+    assert.ok(teamPage.includes(label));
+  assert.ok(!teamPage.includes(invitationToken));
   assert.equal(
     (await request(alice.workspace, { cookie: bob.cookie })).status,
     404,

@@ -51,6 +51,12 @@ enum AuditAction {
   SHARE_LINK_CREATED
   SHARE_LINK_UPDATED
   SHARE_LINK_REVOKED
+  INVITATION_CREATED
+  INVITATION_CANCELED
+  INVITATION_DELIVERY_FAILED
+  INVITATION_ACCEPTED
+  MEMBER_ROLE_CHANGED
+  MEMBER_REMOVED
 }
 
 model AuditEvent {
@@ -59,7 +65,7 @@ model AuditEvent {
   actorId       String?     @db.Uuid
   action        AuditAction
   targetId      String      @db.Uuid
-  documentId    String      @db.Uuid
+  documentId    String?     @db.Uuid
   changedFields String[]    @default([])
   createdAt     DateTime    @default(now())
   workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -87,6 +93,7 @@ model Membership {
 }
 
 model Invitation {
+  id          String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId String    @db.Uuid
   email       String    @db.VarChar(254)
   role        Role

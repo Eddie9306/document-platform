@@ -12,7 +12,17 @@ const {
 test("only owners can change member roles and an owner cannot be demoted", async (t) => {
   const update = t.mock.fn(async () => ({ count: 1 }));
   const service = new IdentityService(
-    { membership: { updateMany: update } },
+    {
+      $transaction: (fn) =>
+        fn({
+          $queryRaw: async () => [],
+          membership: {
+            findFirst: async () => ({ role: "Member" }),
+            updateMany: update,
+          },
+          auditEvent: { create: async () => {} },
+        }),
+    },
     {},
   );
   const workspace = { id: "studio" };
@@ -20,7 +30,11 @@ test("only owners can change member roles and an owner cannot be demoted", async
     service.changeMember({ workspace, role: "Admin" }, "guest", "Admin"),
     ForbiddenException,
   );
-  await service.changeMember({ workspace, role: "Owner" }, "guest", "Admin");
+  await service.changeMember(
+    { workspace, role: "Owner", user: { id: "owner" } },
+    "guest",
+    "Admin",
+  );
   assert.equal(update.mock.callCount(), 1);
   assert.deepEqual(update.mock.calls[0].arguments, [
     {

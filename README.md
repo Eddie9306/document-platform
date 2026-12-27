@@ -91,6 +91,8 @@ New and migrated workspaces default to Free. For local fixtures, assign a worksp
 
 An upload reserves one document and its declared bytes under a PostgreSQL workspace lock. Signed forms enforce the exact size for five minutes. Reservations expire ten minutes after creation. Expired or deleted rows stop using document slots; their bytes remain charged until the worker removes the object prefix and purges the row. Failed previews retain an original for retry and count until deleted and purged. Sharing existing documents uses no additional capacity. Existing authorized content and memberships survive a downgrade. Limits apply to new reservations and membership grants.
 
-### Share link audit log
+### Workspace audit log
 
 Owners and admins can open **Settings → Audit log** on every plan. Each successful share link creation, edit or revocation records a UTC timestamp, the acting user ID and the internal document and link IDs in the same transaction as the change. Edits record which categories changed. The log uses current names for display and preserves target IDs after deletion. Recording starts with this migration. Historical changes are not reconstructed. The viewer analytics window does not limit audit history; a production retention policy remains pending.
+
+Team access events include invitation creation, cancellation, failed delivery and acceptance, member role changes and removal. Invitation events use a stable internal invitation ID. Changes to a member record use the internal user ID and show the previous and new role when applicable. Addresses and invitation credentials are excluded.

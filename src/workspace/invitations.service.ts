@@ -6,7 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PrismaService } from "../infrastructure/database/prisma.service";
 import { ResendService } from "../infrastructure/email/resend.service";
 import {
@@ -53,6 +53,7 @@ export class InvitationsService {
     const workspaceId = access.workspace.id;
     const token = randomBytes(32).toString("hex");
     const data = {
+      id: randomUUID(),
       workspaceId,
       email,
       role,
@@ -79,11 +80,33 @@ export class InvitationsService {
         throw new ConflictException(
           "An invitation is already pending for this address.",
         );
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          actorId: access.user.id,
+          targetId: data.id,
+          action: "INVITATION_CREATED",
+          changedFields: [role],
+        },
+      });
     });
     if (
       !(await this.mail.sendInvitation(email, access.workspace.name, token))
     ) {
-      await this.db.invitation.deleteMany({ where: { digest: data.digest } });
+      await this.db.$transaction(async (tx) => {
+        await lockWorkspace(tx, workspaceId);
+        const removed = await tx.invitation.deleteMany({
+          where: { digest: data.digest },
+        });
+        if (removed.count)
+          await tx.auditEvent.create({
+            data: {
+              workspaceId,
+              targetId: data.id,
+              action: "INVITATION_DELIVERY_FAILED",
+            },
+          });
+      });
       throw new ServiceUnavailableException(
         "Invitation email could not be sent. Check the email configuration and try again.",
       );
@@ -92,14 +115,37 @@ export class InvitationsService {
 
   async cancel(access: WorkspaceAccess, input: unknown) {
     if (access.role === "Member") throw new ForbiddenException();
-    const result = await this.db.invitation.deleteMany({
-      where: {
-        workspaceId: access.workspace.id,
-        email: emailAddress(input),
-        ...(access.role === "Admin" ? { role: "Member" } : {}),
-      },
+    const workspaceId = access.workspace.id;
+    const email = emailAddress(input);
+    await this.db.$transaction(async (tx) => {
+      await lockWorkspace(tx, workspaceId);
+      const where = {
+        workspaceId,
+        email,
+        ...(access.role === "Admin" ? { role: "Member" as const } : {}),
+      };
+      const removed = await tx.invitation.findFirst({
+        where,
+        select: { id: true },
+      });
+      if (
+        !removed ||
+        !(
+          await tx.invitation.deleteMany({
+            where: { ...where, id: removed.id },
+          })
+        ).count
+      )
+        throw new NotFoundException();
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          actorId: access.user.id,
+          targetId: removed.id,
+          action: "INVITATION_CANCELED",
+        },
+      });
     });
-    if (!result.count) throw new NotFoundException();
   }
 
   async lookup(token: unknown) {
@@ -109,6 +155,7 @@ export class InvitationsService {
       this.db.invitation.findFirst({
         where,
         select: {
+          id: true,
           workspaceId: true,
           workspace: { select: { name: true } },
           email: true,
@@ -153,6 +200,15 @@ export class InvitationsService {
       await tx.membership.createMany({
         data: { workspaceId, userId, role },
         skipDuplicates: true,
+      });
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          actorId: userId,
+          targetId: invitation.id,
+          action: "INVITATION_ACCEPTED",
+          changedFields: [role],
+        },
       });
       return workspaceId;
     });
