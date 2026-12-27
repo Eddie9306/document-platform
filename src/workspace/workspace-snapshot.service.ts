@@ -12,12 +12,12 @@ export class WorkspaceSnapshotService {
     private readonly activity: ActivityService,
     private readonly demos: WorkspaceDemos,
   ) {}
-  async load(id: string, includeHistory: boolean, detailId?: string) {
+  async load(id: string, includeHistory: boolean, historyDays: number) {
     const [documents, links, history] = await Promise.all([
       this.documents(id),
       this.links(id),
       includeHistory
-        ? this.activity.history(id, detailId)
+        ? this.activity.history(id, historyDays)
         : { visits: [], downloads: [] },
     ]);
     return Object.assign(

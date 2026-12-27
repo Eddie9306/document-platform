@@ -140,7 +140,14 @@ for (const [label, matching, consumed] of [
     const tx = {
       $queryRaw: async () => (matching ? [{ id: "guest" }] : []),
       invitation: { deleteMany: remove },
-      membership: { createMany: create },
+      membership: {
+        createMany: create,
+        findUnique: async () => null,
+        count: async () => 1,
+      },
+      workspace: {
+        findUniqueOrThrow: async () => ({ plan: "PRO", additionalSeats: 0 }),
+      },
     };
     const service = new InvitationsService(
       {

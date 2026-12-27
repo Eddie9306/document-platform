@@ -1,3 +1,4 @@
+<% if (limits.advancedAnalytics) { %>
 <form method="get">
   <label class="period">
     <%- include('icon', { name: 'calendar-days' }) %>
@@ -6,9 +7,10 @@
       aria-label="Date range"
       onchange="this.form.submit()"
     >
-      <% for (const n of [7, 30, 90]) { %>
+      <% for (const n of [7, 30, 90, limits.historyDays]) { %>
         <option value="<%= n %>" <%= range === n ? 'selected' : '' %>>Last <%= n %> days</option>
       <% } %>
     </select>
   </label>
 </form>
+<% } else { %><span>Last 30 days</span><% } %>

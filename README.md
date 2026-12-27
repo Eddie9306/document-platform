@@ -38,13 +38,13 @@ Links use the configured public URL, expire after 24 hours, and are consumed by 
 
 ## Demonstrate sharing
 
-1. Register an account or log in, enter your personal workspace and open **Documents → Upload document**. Select a PDF, Word (.doc or .docx), or PowerPoint (.ppt or .pptx) file up to 20 MiB. Wait for the preview and choose **Open preview**.
+1. Register an account or log in, enter your personal workspace and open **Documents → Upload document**. Select a PDF, Word (.doc or .docx), or PowerPoint (.ppt or .pptx) file within the workspace’s per-file limit. Wait for the preview and choose **Open preview**.
 2. Open **Create share link**, name the link, and set visitor email, a passphrase, expiration, or download preferences.
 3. Copy the link and open it in another browser tab. Complete the access form and browse the uploaded document.
 4. Return to the document's **Analytics** tab. Open the visitor session to inspect observed pages and estimated active time.
 5. Revoke the link and refresh the viewer. The unavailable screen appears, and subsequent PDF requests are rejected.
 
-The seeded [public sample](http://127.0.0.1:3000/view/northline-preview) opens without a passphrase. Settings includes editable profile and workspace names, membership roles, email invitations, and simulated plan selection.
+The seeded [public sample](http://127.0.0.1:3000/view/northline-preview) opens without a passphrase. Settings includes editable profile and workspace names, membership roles, email invitations, and read-only workspace usage and regular monthly pricing.
 
 ## Implementation
 
@@ -58,11 +58,11 @@ Documents and folders persist in PostgreSQL. A five-minute signed POST uploads t
 
 Compose starts MinIO on loopback port 9000 and an isolated converter with no published port. Configure `STORAGE_PORT` if needed. Production uses a private Spaces bucket; configure `S3_ENDPOINT`, `S3_PUBLIC_ENDPOINT` (browser-reachable), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and the internal `GOTENBERG_URL`. Provision the bucket separately, enable browser POST CORS for the Folio origin, and leave `S3_CREATE_BUCKET` unset. Restrict converter network access.
 
-Share links, visitor access grants and viewer session identifiers persist in PostgreSQL. The link token is stored so workspace members can copy the URL again. Passphrases are hashed with Argon2id. A visitor receives a link-scoped cookie with a 24-hour lifetime; PostgreSQL stores its digest. Editing a link requires visitors to obtain a new grant. Revoking a link or deleting its document blocks access immediately. An expiration date includes the full UTC calendar day. Collected visitor email addresses are self-reported. Verified owners can invite members and admins. Verified admins can invite members. Settings → Members supports sending and canceling pending invitations. Resend delivers a single-use link valid for seven days. The recipient signs in or registers with the invited address, verifies it, and accepts. Memberships and pending invitations persist in PostgreSQL. Use the sidebar workspace menu to switch between memberships. Billing remains simulated.
+Share links, visitor access grants and viewer session identifiers persist in PostgreSQL. The link token is stored so workspace members can copy the URL again. Passphrases are hashed with Argon2id. A visitor receives a link-scoped cookie with a 24-hour lifetime; PostgreSQL stores its digest. Editing a link requires visitors to obtain a new grant. Revoking a link or deleting its document blocks access immediately. An expiration date includes the full UTC calendar day. Collected visitor email addresses are self-reported. Verified owners can invite members and admins. Verified admins can invite members. Settings → Members supports sending and canceling pending invitations. Resend delivers a single-use link valid for seven days. The recipient signs in or registers with the invited address, verifies it, and accepts. Memberships and pending invitations persist in PostgreSQL. Use the sidebar workspace menu to switch between memberships. Pending invitations reserve no seats. Acceptance checks the current internal seat capacity under a workspace lock.
 
 Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Workspace reports use PostgreSQL records. A viewing session begins after PDF.js renders a page in a visible, focused public tab. Page views count distinct pages per session. Completion averages each session’s observed pages divided by its saved document page count. Estimated active time pauses after 60 seconds without interaction or when the tab is hidden or loses focus. The viewer retries small batches with stable IDs; the server caps intervals at 15 seconds and counts overlapping milliseconds once per session. A permitted download counts when delivery is initiated. Private previews and the seeded sample are excluded from workspace reporting.
 
-Reports offer 7-, 30-, and 90-day windows. Historical sessions survive access expiration and document deletion. Migration preserves existing session starts where still available; historic page times and downloads from the prototype cannot be reconstructed. No additional IP or device identifiers are collected. A best-effort Resend notice goes to the document uploader’s verified address, while they remain a workspace member, at most once per document per UTC day. If delivery fails, a later open can retry. Notifications run in the app process; a process interruption can cause a missed notice. Payment processing and subscription quotas remain planned.
+Free shows 30 days of aggregate analytics. Professional and Team support 7-, 30-, 90- and 365-day reports and individual session details within the rolling history window. Historical sessions survive access expiration and document deletion. Migration preserves existing session starts where still available; historic page times and downloads from the prototype cannot be reconstructed. No additional IP or device identifiers are collected. A best-effort Resend notice goes to the document uploader’s verified address, while they remain a workspace member, at most once per document per UTC day. If delivery fails, a later open can retry. Notifications run in the app process; a process interruption can cause a missed notice. Payment processing remains deferred.
 
 ## Checks
 
@@ -78,3 +78,15 @@ Docker runs the same lint command during the build. To verify the Dockerfile and
 
 
 With the Compose stack running, run `npm run test:identity` to exercise real HTTP routes against an isolated PostgreSQL schema. The test creates two accounts, uploads all five supported formats, checks conversion and workspace access, restarts its NestJS process, and removes its isolated schema and bucket.
+
+## Workspace capacity
+
+| Plan | Documents | Original storage | Per file | Internal seats | Monthly base (USD) | Monthly extra seat (USD) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Free | 50 | 1 GiB | 25 MiB | 1 | $0 | — |
+| Professional | 250 | 20 GiB | 50 MiB | 2 | $29 | $10 |
+| Team | 1,000 | 50 GiB | 100 MiB | 5 | $59 | $8 |
+
+New and migrated workspaces default to Free. For local fixtures, assign a workspace’s `plan` and `additionalSeats` with Prisma on the server. Regular monthly totals use allocated extra seats even when vacant. Storage is included. Settings → Billing shows current usage to owners and admins.
+
+An upload reserves one document and its declared bytes under a PostgreSQL workspace lock. Signed forms enforce the exact size for five minutes. Reservations expire ten minutes after creation. Expired or deleted rows stop using document slots; their bytes remain charged until the worker removes the object prefix and purges the row. Failed previews retain an original for retry and count until deleted and purged. Sharing existing documents uses no additional capacity. Existing authorized content and memberships survive a downgrade. Limits apply to new reservations and membership grants.

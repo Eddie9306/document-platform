@@ -35,7 +35,7 @@
 </section>
 <div x-data="{tab:'links'}">
   <div class="tabs">
-    <% for (const t of ['links', 'analytics', 'activity']) { %>
+    <% for (const t of (limits.advancedAnalytics ? ['links', 'analytics', 'activity'] : ['links','analytics'])) { %>
       <button
         :class="{selected:tab==='<%= t %>'}"
         @click="tab='<%= t %>'"

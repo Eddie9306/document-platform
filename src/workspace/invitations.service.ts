@@ -14,6 +14,9 @@ import {
   type WorkspaceAccess,
 } from "../identity/identity.service";
 
+import { seatCapacity } from "../billing/plans";
+import { lockWorkspace, checkQuota } from "../billing/workspace-usage";
+
 function digest(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -58,7 +61,7 @@ export class InvitationsService {
       expiresAt: new Date(Date.now() + 7 * 86400000),
     } as const;
     await this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workspace" WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+      await lockWorkspace(tx, workspaceId);
       if (
         await tx.membership.findFirst({
           where: { workspaceId, user: { email } },
@@ -120,7 +123,7 @@ export class InvitationsService {
     if (!invitation) return null;
     const { workspaceId, email, role } = invitation;
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Workspace" WHERE id = ${workspaceId}::uuid FOR UPDATE`;
+      await lockWorkspace(tx, workspaceId);
       const accounts = await tx.$queryRaw<
         { id: string }[]
       >`SELECT id FROM "User" WHERE id = ${userId}::uuid AND email = ${email} AND "emailVerifiedAt" IS NOT NULL FOR SHARE`;
@@ -131,6 +134,22 @@ export class InvitationsService {
       const where = active(token);
       if (!where || !(await tx.invitation.deleteMany({ where })).count)
         return null;
+      if (
+        !(await tx.membership.findUnique({
+          where: { workspaceId_userId: { workspaceId, userId } },
+        }))
+      ) {
+        const ws = await tx.workspace.findUniqueOrThrow({
+          where: { id: workspaceId },
+          select: { plan: true, additionalSeats: true },
+        });
+        checkQuota(
+          "seats",
+          await tx.membership.count({ where: { workspaceId } }),
+          seatCapacity(ws.plan, ws.additionalSeats),
+          1,
+        );
+      }
       await tx.membership.createMany({
         data: { workspaceId, userId, role },
         skipDuplicates: true,

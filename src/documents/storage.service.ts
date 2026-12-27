@@ -10,7 +10,6 @@ import {
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 
-export const uploadLimit = 20 * 1024 * 1024;
 export const previewLimit = 50 * 1024 * 1024;
 
 @Injectable()

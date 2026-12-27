@@ -8,6 +8,8 @@ import { DemoService } from "../demo.service";
 import { WorkspaceRequest } from "../identity/workspace.guard";
 import { WorkspaceSnapshotService } from "./workspace-snapshot.service";
 
+import { entitlements } from "../billing/plans";
+
 export interface WorkspacePageRequest extends WorkspaceRequest {
   store: DemoService;
 }
@@ -28,9 +30,7 @@ export class WorkspaceSnapshotInterceptor implements NestInterceptor {
     request.store = await this.snapshots.load(
       request.access.workspace.id,
       includeHistory,
-      request.path.includes("/analytics/sessions/")
-        ? String(request.params.id)
-        : undefined,
+      entitlements[request.access.workspace.plan].historyDays,
     );
     return next.handle();
   }

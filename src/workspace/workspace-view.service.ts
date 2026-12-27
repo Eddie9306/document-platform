@@ -3,6 +3,8 @@ import { REQUEST } from "@nestjs/core";
 import { Response } from "express";
 import type { WorkspacePageRequest } from "./workspace-snapshot.interceptor";
 
+import { entitlements, MiB } from "../billing/plans";
+
 @Injectable()
 export class WorkspaceViewService {
   constructor(@Inject(REQUEST) private readonly req: WorkspacePageRequest) {}
@@ -17,14 +19,19 @@ export class WorkspaceViewService {
   }
 
   context() {
-    const range = [7, 30, 90].includes(Number(this.req.query.range))
-      ? Number(this.req.query.range)
-      : 30;
+    const limits = entitlements[this.access.workspace.plan];
+    const range =
+      limits.advancedAnalytics &&
+      [7, 30, 90, limits.historyDays].includes(Number(this.req.query.range))
+        ? Number(this.req.query.range)
+        : 30;
     return {
       s: this.store,
       base: this.base,
       access: this.access,
       range,
+      limits,
+      MiB,
       path: this.req.path,
       q: this.req.query,
       doc: null,

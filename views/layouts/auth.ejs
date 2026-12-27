@@ -42,6 +42,7 @@
           <a class="btn" href="/invitation?token=<%= token %>">Check verification</a>
           <form action="/verify-email/resend" method="post"><button class="textlink">Resend verification email</button></form>
         <% } else { %>
+          <% if (locals.capacityReached) { %><p role="alert">This workspace has no available seats. Ask the owner to free a seat, then retry this invitation.</p><% } %>
           <form action="/invitation" method="post">
             <input type="hidden" name="token" value="<%= token %>">
             <button class="btn primary">Accept invitation</button>

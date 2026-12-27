@@ -1,20 +1,12 @@
 # Document Sharing & Analytics — Product and technical context
-Version: initial planning, 2026-12-26. Product name not yet decided.
+Product scope and entitlements follow [revision 4](MVP_SCOPE_UPDATE.md). Product name not yet decided.
 
 ## 1. Business and vision
 This is a separate side project from Cyclomatik, intended to be maintainable by one developer alongside a full-time job. Goal: build a self-service subscription SaaS that can be sold internationally from Colombia, initially in English and Spanish, with the US market and Latin American customers as potential audiences. Do not assume demand or pricing has been validated.
 
 Inspiration: Papermark and DocSend (secure document sharing and analytics), Content Snare (document collection), AirSlate (document workflows). Regional adjacent references: Proposeful, Go.Sincsia, Siigo, Deallink. These are references for functionality, not designs to reproduce. No conclusion of absence of competition or confirmed market gap.
 
-Value proposition: continue creating PDFs in Word, Canva or any other tool, then use our platform to share, control access, and measure engagement. Not an alternative general-purpose storage drive. Primary initial audiences to test: small B2B agencies, consultants, software companies and sales teams sharing proposals and presentations. Other segments include real estate, recruiters, startups, legal and accounting firms.
-
-### Future evolution (not MVP)
-1. Document Sharing & Analytics.
-2. Document Collection & Tracking: requests, checklists, submissions, reminders.
-3. Client Rooms: collaborative spaces, documents, requests and tasks.
-4. Document Workflow Automation: approvals, fixed configurable flows, signatures, expiration reminders.
-5. Document Intelligence: extraction, classification, validation, obligations and metadata using AI.
-Avoid generic workflow builders, AI, signatures and client rooms in MVP. The roadmap is a hypothesis, not a commitment.
+Positioning: share, collect and manage client documents in one secure workspace. Initial audiences are agencies, software development companies and consultants. Secure sharing and analytics are implemented. Lightweight private Client Rooms and room-scoped requests, checklists, submission review and bounded reminders are planned MVP milestones. Generic workflow automation, signatures and AI are outside the MVP.
 
 ## 2. MVP scope
 - Register/login, email verification, password recovery; initial personal workspace and owner membership.
@@ -24,7 +16,10 @@ Avoid generic workflow builders, AI, signatures and client rooms in MVP. The roa
 - Mobile-responsive public PDF viewer, page navigation, zoom, full screen, access verification.
 - Analytics by document, link and session: opens, page views, approximate active page time, completion, initiated downloads.
 - Email notification of document opening (avoid duplicate spam).
-- Workspace subscriptions and plan limits; free/pro/business hypotheses, no validated prices.
+- Persistent workspace plan and capacity. Free includes 50 documents, 1 GiB, 25 MiB per file and one seat. Professional includes 250 documents, 20 GiB, 50 MiB per file and two seats. Team includes 1,000 documents, 50 GiB, 100 MiB per file and five seats.
+- Regular monthly base prices are USD 0/29/59. Allocated additional seats cost USD 10 on Professional or USD 8 on Team. They increase membership capacity only. All internal roles count; pending invitations and external recipients do not. Introductory prices are proposals. No checkout or automatic plan changes.
+- Planned room/open request capacities are 1/3, 5/20 and 25/50 respectively. Rooms reference stored documents. Future retained submissions use the existing upload quota. Before shipping those paths, test room reference reuse, request resubmission and tenant isolation.
+- Free offers 30 days of aggregate analytics. Paid plans offer 365 days with period filters and session detail. The catalog also records future branding capabilities. Security controls are independent of plan.
 
 Out of scope: general-purpose file synchronization, sharing folders, other file formats, real-time collaboration, document editor, custom workflow builder, AI, microservices.
 
@@ -49,7 +44,7 @@ Fields below are conceptual snake_case database fields; use consistent TypeScrip
 | AnalyticsEvent | id, workspace_id, session_id, type, page_number?, duration_ms?, metadata JSONB?, occurred_at, received_at |
 | Subscription | id, workspace_id, plan, status, provider_customer_id?, provider_subscription_id?, current_period_end?, created_at, updated_at |
 
-Relationships: User N:M Workspace through Membership. Workspace 1:N Folder, Document, ShareLink and analytics records; workspace 1:1 current subscription. Folder 1:N child folders/documents; Document 1:N ShareLink; ShareLink 1:N VisitorSession; VisitorSession 1:N AnalyticsEvent. Enforce tenant-consistent foreign keys and lookups, no folder cycles. Roles scoped per workspace, not global. Protect last owner. Document statuses UPLOADING, PROCESSING, READY, FAILED. Event types DOCUMENT_OPENED, PAGE_VIEWED, PAGE_TIME_RECORDED, DOCUMENT_DOWNLOADED. Plan enums FREE, PRO, BUSINESS. Technical records: auth sessions, reset/verification tokens, event deduplication IDs and billing webhook idempotency as needed. Exact constraints and delete behavior must be settled during implementation.
+Relationships: User N:M Workspace through Membership. Workspace 1:N Folder, Document, ShareLink and analytics records; workspace 1:1 current subscription. Folder 1:N child folders/documents; Document 1:N ShareLink; ShareLink 1:N VisitorSession; VisitorSession 1:N AnalyticsEvent. Enforce tenant-consistent foreign keys and lookups, no folder cycles. Roles scoped per workspace, not global. Protect last owner. Document statuses UPLOADING, PROCESSING, READY, FAILED. Event types DOCUMENT_OPENED, PAGE_VIEWED, PAGE_TIME_RECORDED, DOCUMENT_DOWNLOADED. Plan codes FREE, PRO and TEAM. Current subscription state is stored directly on Workspace (plan and allocated additionalSeats). Provider fields are future design. Technical records: auth sessions, reset/verification tokens, event deduplication IDs and billing webhook idempotency as needed. Exact constraints and delete behavior must be settled during implementation.
 
 ## 5. User experience and screens
 Three active prototype layouts: auth, private app, public viewer. Sidebar: Overview, Documents, Links, Analytics, Settings.
@@ -117,8 +112,8 @@ GET P/settings/members (page)
 POST P/invitations (partial)
 PATCH, DELETE P/members/:id (partial)
 GET P/settings/billing (page)
-POST P/settings/billing/checkout, /portal (redirect to provider)
-POST /webhooks/billing (signed, idempotent; provider TBD)
+Future only: checkout and portal routes after provider selection.
+Future only: signed, idempotent billing webhooks.
 GET /invitation?token=... (review) and POST /invitation (accept).
 
 Use HTMX request header to choose a full page or partial where appropriate; vary caches by HX-Request (private content no shared caching), preserve browser navigation/history, handle validation and redirects correctly. No general-purpose duplicate REST API. Use JSON for direct uploads, charts, analytics event ingestion and external integrations.
@@ -153,9 +148,9 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 3. Persistent folders and documents, signed uploads to private S3-compatible storage, PDF validation and static Office-to-PDF previews with internal Gotenberg. PostgreSQL stores processing leases.
 4. Implemented: PostgreSQL-backed share links, link-scoped visitor grants and viewing sessions. Revocation, expiration, document availability, grant revision and download settings are checked on the server.
 5. Implemented: persistent session, page and initiated-download analytics; visibility-aware batched page intervals; workspace, document and link reports; daily deduplicated opening emails to the verified uploader via Resend.
-6. Implemented: workspace invitations with verified account matching, seven-day single-use links, cancellation, and workspace switching. Next: subscription limits, billing, deployment and initial customer testing.
+6. Implemented: workspace invitations with verified account matching, seven-day single-use links, cancellation, and workspace switching. Implemented: revision 4 workspace quotas and hybrid pricing metadata. Next: sharing and security foundations, lightweight rooms, requests and reminders, then provider integration and launch testing.
 
 Acceptance of first prototype: navigable links, correct private/public layouts, list/detail/tabs, working mock upload and share modal, viewer access and page interactions, illustrative analytics, empty/loading/error states, responsive design. Clearly label mock functionality and don't persist secrets. Use actual target stack from the start, not React prototypes.
 
 ## 10. Unresolved decisions
-Product name/domain, visual brand, billing/payment provider and availability for Colombian business, initial pricing/limits, actual ICP and demand validation, storage and retention policies, email verification strategy for viewers, production session store, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. The prototype and first persistent identity slice are implemented.
+Product name/domain, visual brand, billing/payment provider and availability for Colombian business, validation of pricing and limits, actual ICP and demand validation, storage and retention policies, verified recipient access and allowlists, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. Verified recipient access, MFA, audit logs, private Rooms and Document Requests remain planned. See revision 4 for the proposed entities, authorization model and release prerequisites.

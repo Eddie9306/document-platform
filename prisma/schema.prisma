@@ -25,7 +25,15 @@ model User {
   sessions             Session[]
 }
 
+enum Plan {
+  FREE
+  PRO
+  TEAM
+}
+
 model Workspace {
+  plan            Plan                @default(FREE)
+  additionalSeats Int                 @default(0)
   invitations     Invitation[]
   analyticsVisits AnalyticsVisit[]
   downloads       AnalyticsDownload[]
@@ -124,6 +132,7 @@ model Document {
 
   @@index([workspaceId, folderId])
   @@index([status, leaseUntil])
+  @@index([workspaceId, status, createdAt])
 }
 
 model ShareLink {

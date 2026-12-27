@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Post, Query, Req, Res } from "@nestjs/common";
+import {
+  ConflictException,
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Req,
+  Res,
+} from "@nestjs/common";
 import { Request, Response } from "express";
 import { IdentityService } from "../identity/identity.service";
 import { InvitationsService } from "./invitations.service";
@@ -37,7 +46,23 @@ export class InvitationsController {
           ? "/invitation?token=" + encodeURIComponent(token)
           : "/login",
       );
-    const workspace = await this.invitations.accept(token, user.id);
+    let workspace: string | null;
+    try {
+      workspace = await this.invitations.accept(token, user.id);
+    } catch (error) {
+      if (
+        !(error instanceof ConflictException) ||
+        !req.get("accept")?.includes("text/html")
+      )
+        throw error;
+      return res.status(409).render("layouts/auth", {
+        mode: "invitation",
+        token,
+        user,
+        invitation: await this.invitations.lookup(token),
+        capacityReached: true,
+      });
+    }
     if (!workspace)
       return res
         .status(410)

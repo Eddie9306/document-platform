@@ -37,7 +37,7 @@
 <%- include('../components/chart') %>
 <div class="twocol">
   <%- include('../components/ranked', { titleText: 'Most viewed documents' }) %>
-  <section class="panel">
+  <% if (limits.advancedAnalytics) { %><section class="panel">
     <div class="sectiontitle">
       <h2>Recent activity</h2>
       <a class="textlink" href="<%= base %>/analytics">View all ↗</a>
@@ -47,5 +47,5 @@
           <%- include('../components/icon', { name: 'eye' }) %>
         </span><span><b><%= v.email.split('@')[0] || 'Anonymous visitor' %></b> opened a document<small><%= s.docs.find(d => d.id === v.doc)?.name || 'Deleted document' %></small></span></a>
     <% } %>
-  </section>
+  </section><% } %>
 </div>

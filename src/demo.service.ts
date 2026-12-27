@@ -1,16 +1,16 @@
-import { engagementReport, type Visit } from "./analytics/engagement-report";
-import { field } from "./shared/field";
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import {
+  randomBytes,
   randomUUID,
   scryptSync,
-  randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { engagementReport, type Visit } from "./analytics/engagement-report";
+import { field } from "./shared/field";
 
 export interface DocumentItem {
   workspaceId?: string;
@@ -51,7 +51,6 @@ const names = [
 ];
 @Injectable()
 export class DemoService {
-  plan = "Pro";
   folders = [
     { id: "proposals", name: "Proposals", parent: "" },
     { id: "reports", name: "Reports", parent: "" },
@@ -83,7 +82,6 @@ export class DemoService {
       this.folders = [];
       this.docs = [];
       this.links = [];
-      this.plan = "Free";
       return;
     }
     for (let day = 0; day < 88; day++) {

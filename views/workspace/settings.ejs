@@ -12,6 +12,7 @@
         ['Billing', '/billing']
       ]) {
   %>
+    <% if (label === 'Billing' && access.role === 'Member') continue; %>
     <a class="<%= path === base + '/settings' + url ? 'selected' : '' %>" href="<%= base %>/settings<%= url %>"><%= label %></a>
   <% } %>
 </div>
@@ -68,25 +69,24 @@
   </section>
 <%
   } else if (path.endsWith('/billing')) {
-    const limit = {
-      Free: 10,
-      Pro: 100,
-      Business: 1000
-    } [s.plan];
+    const money = cents => '$' + (cents / 100).toLocaleString('en-US');
 %>
 <section class="panel formpanel">
-  <h2><%= s.plan %> plan</h2>
-  <p><%= s.docs.length %> of <%= limit %> documents · Illustrative usage limit</p>
-  <progress value="<%= s.docs.length %>" max="<%= limit %>"></progress>
-  <form hx-post="<%= base %>/settings/billing/checkout">
-    <label>Subscription plan<select name="plan">
-        <% for (const p of ['Free', 'Pro', 'Business']) { %>
-          <option <%= p === s.plan ? 'selected' : '' %>><%= p %></option>
-        <% } %>
-      </select>
-    </label>
-    <button class="btn primary">Update demo plan</button><small>No payment is collected.</small>
-  </form>
+  <h2><%= price.name %> plan</h2>
+  <p><%= money(price.baseCents) %> USD per workspace per month</p>
+  <h3>Documents and storage</h3>
+  <p><%= usage.documents %> of <%= limits.documents %> documents</p>
+  <p><%= (usage.storage / MiB).toLocaleString('en-US',{maximumFractionDigits:2}) %> MiB of <%= limits.storage / GiB %> GiB storage · <%= limits.fileSize / MiB %> MiB per file</p>
+  <small>Usage includes pending uploads. Deleted files release storage after cleanup.</small>
+  <% if (usage.documents >= limits.documents || usage.storage >= limits.storage) { %>
+    <p role="status">Workspace capacity reached. Delete files to free capacity.<%= access.workspace.plan === 'TEAM' ? '' : ' Higher plans include more capacity.' %></p>
+  <% } %>
+  <h3>Internal seats</h3>
+  <p><%= limits.seats %> included · <%= access.workspace.additionalSeats %> additional · <%= seats %> used · <%= Math.max(0,capacity-seats) %> available</p>
+  <% if (seats > capacity) { %><p role="status">Active memberships exceed the seat limit. Existing members retain access.</p><% } %>
+  <% if (price.seatCents) { %><p><%= money(price.seatCents) %> USD per additional seat per month</p><% } %>
+  <p>Regular monthly total: <strong><%= money(total) %> USD</strong> before tax.</p>
+  <% if (access.workspace.plan === 'PRO' && capacity >= 5) { %><p>Consider Team for more document and storage capacity.</p><% } %>
 </section>
 <% } else { %>
   <section class="panel formpanel">

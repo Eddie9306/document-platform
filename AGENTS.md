@@ -1,6 +1,6 @@
 # Project instructions
 
-This repository is a B2B document-sharing and analytics SaaS, evolving toward document operations. Read `docs/PROJECT_CONTEXT.md` before planning or changing product behavior. It is the source of product scope and architectural decisions; distinguish proposed features from implemented features.
+This repository is a B2B document-sharing and analytics SaaS, evolving toward document operations. Read `docs/PROJECT_CONTEXT.md` before planning or changing product behavior. Revision 4 of `docs/MVP_SCOPE_UPDATE.md` governs product scope, hybrid pricing and entitlements. Lightweight private Client Rooms and Document Requests are planned MVP features. Preserve the architecture in the project context; distinguish proposed features from implemented features.
 
 ## Architecture
 - NestJS modular monolith, EJS server-rendered views, HTMX for HTML fragments, Alpine.js for local UI state, Tailwind CSS. Use PDF.js and Chart.js where appropriate.

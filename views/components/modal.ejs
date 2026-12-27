@@ -54,7 +54,7 @@
     <% } %>
     <% if (kind === 'upload') { %>
       <label>Document<input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx" required></label>
-      <small>PDF, Word or PowerPoint · Up to 20 MiB</small>
+      <small>PDF, Word or PowerPoint · Up to <%= limits.fileSize / MiB %> MiB</small>
       <p role="status" aria-live="polite"></p>
     <% } %>
     <% if (['share', 'folder', 'rename'].includes(kind)) { %>

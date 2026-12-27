@@ -1,16 +1,11 @@
-import {
-  Controller,
-  BadRequestException,
-  Body,
-  Get,
-  Post,
-  Res,
-} from "@nestjs/common";
+import { Controller, Get, Res } from "@nestjs/common";
 import { Response } from "express";
-import { WorkspaceViewService } from "../workspace/workspace-view.service";
-import { WorkspacePage } from "../workspace/workspace-page.decorator";
 import { IdentityService } from "../identity/identity.service";
-import { WorkspaceDemos } from "../workspace/workspace-demos.service";
+import { PrismaService } from "../infrastructure/database/prisma.service";
+import { WorkspacePage } from "../workspace/workspace-page.decorator";
+import { WorkspaceViewService } from "../workspace/workspace-view.service";
+import { GiB, MiB, monthlyCents, pricing, seatCapacity } from "./plans";
+import { documentUsage } from "./workspace-usage";
 
 @WorkspacePage()
 @Controller("app/:workspace")
@@ -18,18 +13,24 @@ export class BillingController {
   constructor(
     private readonly view: WorkspaceViewService,
     private readonly identity: IdentityService,
-    private readonly demos: WorkspaceDemos,
+    private readonly db: PrismaService,
   ) {}
   @Get("settings/billing")
-  billing(@Res() res: Response) {
-    return this.view.page(res, "Settings", "settings", { members: [] });
-  }
-  @Post(["settings/billing/checkout", "settings/billing/portal"])
-  plan(@Res() res: Response, @Body("plan") plan: string) {
+  async billing(@Res() res: Response) {
     this.identity.manage(this.view.access);
-    if (!["Free", "Pro", "Business"].includes(plan))
-      throw new BadRequestException();
-    this.demos.forWorkspace(this.view.access.workspace.id).plan = plan;
-    return this.view.done(res, "/settings/billing", "Demo plan updated");
+    const { id, plan, additionalSeats } = this.view.access.workspace;
+    const [usage, seats] = await Promise.all([
+      documentUsage(this.db, id),
+      this.db.membership.count({ where: { workspaceId: id } }),
+    ]);
+    return this.view.page(res, "Settings", "settings", {
+      usage,
+      seats,
+      capacity: seatCapacity(plan, additionalSeats),
+      price: pricing[plan],
+      total: monthlyCents(plan, additionalSeats),
+      GiB,
+      MiB,
+    });
   }
 }

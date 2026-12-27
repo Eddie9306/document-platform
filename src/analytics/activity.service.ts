@@ -222,17 +222,9 @@ export class ActivityService {
       },
     });
   }
-  async history(workspaceId: string, detailId?: string) {
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
-    since.setDate(since.getDate() - 89);
-    const where = {
-      workspaceId,
-      OR: [
-        { startedAt: { gte: since } },
-        ...(detailId && uuidPattern.test(detailId) ? [{ id: detailId }] : []),
-      ],
-    };
+  async history(workspaceId: string, historyDays: number) {
+    const since = new Date(Date.now() - historyDays * 86400000);
+    const where = { workspaceId, startedAt: { gte: since } };
     const [sessions, totals, downloads] = await Promise.all([
       this.db.analyticsVisit.findMany({ where }),
       this.db.pageInterval.groupBy({
@@ -243,12 +235,7 @@ export class ActivityService {
       this.db.analyticsDownload.findMany({
         where: {
           workspaceId,
-          OR: [
-            { createdAt: { gte: since } },
-            ...(detailId && uuidPattern.test(detailId)
-              ? [{ visitId: detailId }]
-              : []),
-          ],
+          createdAt: { gte: since },
         },
         select: {
           documentId: true,

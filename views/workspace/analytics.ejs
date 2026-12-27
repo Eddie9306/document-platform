@@ -38,4 +38,4 @@
     <% } %>
   </section>
 </div>
-<%- include('activity') %>
+<% if (limits.advancedAnalytics) { %><%- include('activity') %><% } %>

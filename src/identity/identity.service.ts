@@ -11,6 +11,7 @@ import { hashPassword } from "./password";
 import { verify } from "@node-rs/argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { Request } from "express";
+import { lockWorkspace } from "../billing/workspace-usage";
 import { field } from "../shared/field";
 
 import { PrismaService } from "../infrastructure/database/prisma.service";
@@ -161,7 +162,9 @@ export class IdentityService {
       where: { workspaceId_userId: { workspaceId, userId: user.id } },
       select: {
         role: true,
-        workspace: { select: { id: true, name: true } },
+        workspace: {
+          select: { id: true, name: true, plan: true, additionalSeats: true },
+        },
         user: {
           select: {
             memberships: {
@@ -239,7 +242,10 @@ export class IdentityService {
     };
     const result =
       role === undefined
-        ? await this.db.membership.deleteMany({ where })
+        ? await this.db.$transaction(async (tx) => {
+            await lockWorkspace(tx, access.workspace.id);
+            return tx.membership.deleteMany({ where });
+          })
         : await this.db.membership.updateMany({ where, data: { role } });
     if (!result.count) throw new NotFoundException();
   }

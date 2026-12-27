@@ -10,10 +10,17 @@ import {
 import { Document, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { extname } from "node:path";
+import { entitlements } from "../billing/plans";
+import {
+  checkQuota,
+  documentUsage,
+  lockWorkspace,
+  reservationLifetime,
+} from "../billing/workspace-usage";
 import { PrismaService } from "../infrastructure/database/prisma.service";
 import { field } from "../shared/field";
 import { preview } from "./preview";
-import { StorageService, uploadLimit, previewLimit } from "./storage.service";
+import { StorageService, previewLimit } from "./storage.service";
 
 function uuid(value: string) {
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value))
@@ -23,7 +30,7 @@ function uuid(value: string) {
 function prefix(doc: Pick<Document, "workspaceId" | "id">) {
   return doc.workspaceId + "/" + doc.id + "/";
 }
-const cleanupDelay = 10 * 60_000;
+const cleanupDelay = reservationLifetime;
 @Injectable()
 export class DocumentsService
   implements OnApplicationBootstrap, OnApplicationShutdown
@@ -113,28 +120,48 @@ export class DocumentsService
     )
       throw new BadRequestException("Choose a PDF, Word or PowerPoint file.");
     const size = body.size;
-    if (
-      typeof size !== "number" ||
-      !Number.isInteger(size) ||
-      size < 1 ||
-      size > uploadLimit
-    )
-      throw new BadRequestException("Choose a file up to 20 MiB.");
-    const doc = await this.db.document.create({
-      data: {
-        workspaceId,
-        uploadedBy,
-        folderId: await this.folder(workspaceId, body.folder),
-        name: filename.slice(0, 100),
-        filename,
-        format,
-        size,
-      },
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1)
+      throw new BadRequestException(
+        "Choose a non-empty file with a valid size.",
+      );
+    const folderId = await this.folder(workspaceId, body.folder);
+    const doc = await this.db.$transaction(async (tx) => {
+      await lockWorkspace(tx, workspaceId);
+      const { plan } = await tx.workspace.findUniqueOrThrow({
+        where: { id: workspaceId },
+        select: { plan: true },
+      });
+      const limits = entitlements[plan];
+      checkQuota("fileSize", 0, limits.fileSize, size);
+      const usage = await documentUsage(tx, workspaceId);
+      checkQuota("documents", usage.documents, limits.documents, 1);
+      checkQuota("storage", usage.storage, limits.storage, size);
+      return tx.document.create({
+        data: {
+          workspaceId,
+          uploadedBy,
+          folderId,
+          name: filename.slice(0, 100),
+          filename,
+          format,
+          size,
+        },
+      });
     });
-    return {
-      id: doc.id,
-      upload: await this.storage.sign(prefix(doc) + "incoming", size),
-    };
+    try {
+      return {
+        id: doc.id,
+        upload: await this.storage.sign(prefix(doc) + "incoming", size),
+      };
+    } catch (error) {
+      await this.db.$transaction(async (tx) => {
+        await lockWorkspace(tx, workspaceId);
+        await tx.document.deleteMany({
+          where: { workspaceId, id: doc.id, status: "UPLOADING" },
+        });
+      });
+      throw error;
+    }
   }
   private async find(workspaceId: string, id: string) {
     const doc = await this.db.document.findFirst({
@@ -147,8 +174,10 @@ export class DocumentsService
     const doc = await this.find(workspaceId, id);
     if (doc.uploadedBy !== uploadedBy) throw new NotFoundException();
     if (doc.status !== "UPLOADING") return;
+    if (doc.createdAt.getTime() <= Date.now() - reservationLifetime)
+      throw new ConflictException("Upload reservation expired.");
     const bytes = await this.storage
-      .get(prefix(doc) + "incoming", uploadLimit)
+      .get(prefix(doc) + "incoming", doc.size)
       .catch(() => {
         throw new BadRequestException("Upload the file before completing it.");
       });
@@ -157,11 +186,24 @@ export class DocumentsService
     // Seal these bytes under a new key; the signed POST can only replace the staging object.
     const key = prefix(doc) + randomUUID() + ".original";
     await this.storage.put(key, bytes);
-    const saved = await this.db.document.updateMany({
-      where: { id, workspaceId, status: "UPLOADING" },
-      data: { originalKey: key, status: "PROCESSING" },
+    const saved = await this.db.$transaction(async (tx) => {
+      await lockWorkspace(tx, workspaceId);
+      return tx.document.updateMany({
+        where: {
+          id,
+          workspaceId,
+          status: "UPLOADING",
+          createdAt: { gt: new Date(Date.now() - reservationLifetime) },
+        },
+        data: { originalKey: key, status: "PROCESSING" },
+      });
     });
-    if (!saved.count) await this.storage.remove(key);
+    if (!saved.count) {
+      await this.storage.remove(key);
+      const current = await this.find(workspaceId, id);
+      if (current.status === "UPLOADING")
+        throw new ConflictException("Upload reservation expired.");
+    }
   }
   async edit(workspaceId: string, id: string, b: Record<string, string>) {
     await this.find(workspaceId, id);
@@ -179,13 +221,16 @@ export class DocumentsService
   async remove(workspaceId: string, id: string) {
     if (
       !(
-        await this.db.document.updateMany({
-          where: { workspaceId, id: uuid(id), status: { not: "DELETED" } },
-          data: {
-            status: "DELETED",
-            folderId: null,
-            leaseUntil: new Date(Date.now() + cleanupDelay),
-          },
+        await this.db.$transaction(async (tx) => {
+          await lockWorkspace(tx, workspaceId);
+          return tx.document.updateMany({
+            where: { workspaceId, id: uuid(id), status: { not: "DELETED" } },
+            data: {
+              status: "DELETED",
+              folderId: null,
+              leaseUntil: new Date(Date.now() + cleanupDelay),
+            },
+          });
         })
       ).count
     )
@@ -206,7 +251,10 @@ export class DocumentsService
     const doc = await this.find(workspaceId, id);
     if (doc.status !== "READY" || !doc.previewKey)
       throw new NotFoundException();
-    return this.storage.get(doc.previewKey, previewLimit);
+    return this.storage.get(
+      doc.previewKey,
+      doc.format === "pdf" ? doc.size : previewLimit,
+    );
   }
   private async work() {
     const now = new Date();
@@ -234,7 +282,12 @@ export class DocumentsService
       });
       if (claimed.count) {
         await this.storage.removePrefix(prefix(abandoned));
-        await this.db.document.delete({ where: { id: abandoned.id } });
+        await this.db.$transaction(async (tx) => {
+          await lockWorkspace(tx, abandoned.workspaceId);
+          await tx.document.deleteMany({
+            where: { id: abandoned.id, status: "DELETED" },
+          });
+        });
       }
     }
     const staging = await this.db.document.findFirst({
@@ -268,7 +321,7 @@ export class DocumentsService
     if (!claimed.count) return;
     const where = { id: doc.id, status: "PROCESSING" as const, leaseUntil };
     try {
-      const original = await this.storage.get(doc.originalKey, uploadLimit);
+      const original = await this.storage.get(doc.originalKey, doc.size);
       const result = await preview(original, doc.format);
       const key =
         doc.format === "pdf" ? doc.originalKey : prefix(doc) + "preview.pdf";

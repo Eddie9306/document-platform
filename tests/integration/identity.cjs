@@ -342,6 +342,85 @@ test("workspace identity, private document uploads and Office previews", async (
     404,
   );
   const prefix = alice.workspace + "/documents/";
+  const workspaceId = alice.workspace.split("/").at(-1);
+  const otherWorkspaceId = bob.workspace.split("/").at(-1);
+  const quotaDoc = {
+    workspaceId,
+    uploadedBy: (await account()).id,
+    name: "quota fixture",
+    filename: "fixture.pdf",
+    format: "pdf",
+    size: 1,
+    status: "READY",
+  };
+  const reserve = (size, who = alice) =>
+    fetch(origin + who.workspace + "/documents/uploads", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        Cookie: who.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ filename: "quota.pdf", size }),
+    });
+  const quotaError = async (response, resource) => {
+    assert.equal(response.status, 409);
+    const error = await response.json();
+    assert.equal(error.code, "QUOTA_EXCEEDED");
+    assert.equal(error.resource, resource);
+  };
+  await quotaError(await reserve(25 * 1024 ** 2 + 1), "fileSize");
+  await db.document.createMany({
+    data: Array.from({ length: 49 }, () => quotaDoc),
+  });
+  const staleUpload = await db.document.create({
+    data: {
+      ...quotaDoc,
+      status: "UPLOADING",
+      createdAt: new Date(Date.now() - 11 * 60_000),
+    },
+  });
+  assert.ok(
+    [404, 409].includes(
+      (
+        await own("/documents/" + staleUpload.id + "/complete", {
+          method: "POST",
+        })
+      ).status,
+    ),
+  );
+  const lastSlot = await Promise.all([reserve(1), reserve(1)]);
+  assert.deepEqual(lastSlot.map((r) => r.status).sort(), [201, 409]);
+  await quotaError(
+    lastSlot.find((r) => r.status === 409),
+    "documents",
+  );
+  assert.equal((await reserve(1, bob)).status, 201);
+  await db.document.deleteMany({ where: { workspaceId } });
+  // Seed an existing retained original at the storage limit after a downgrade.
+  const retained = await db.document.create({
+    data: { ...quotaDoc, size: 1024 ** 3 - 1 },
+  });
+  assert.equal((await reserve(1)).status, 201);
+  await quotaError(await reserve(1), "storage");
+  assert.equal(
+    (await own("/documents/" + retained.id, { method: "DELETE" })).status,
+    200,
+  );
+  await quotaError(await reserve(1), "storage");
+  await db.document.update({
+    where: { id: retained.id },
+    data: { leaseUntil: new Date(0) },
+  });
+  for (
+    let i = 0;
+    i < 80 && (await db.document.count({ where: { id: retained.id } }));
+    i++
+  )
+    await delay(100);
+  assert.equal((await reserve(25 * 1024 ** 2)).status, 201);
+  await db.document.deleteMany({ where: { workspaceId } });
+  await db.document.deleteMany({ where: { workspaceId: otherWorkspaceId } });
   const inputPDF = require("node:fs").readFileSync("samples/proposal.pdf");
   const {
     S3Client,
@@ -690,6 +769,16 @@ test("workspace identity, private document uploads and Office previews", async (
       body: { token: invitationToken },
     });
   assert.equal((await accept(alice.cookie)).status, 403);
+  await quotaError(await accept(bob.cookie), "seats");
+  assert.equal((await own("/analytics/sessions/" + sessionId)).status, 403);
+  await db.workspace.update({
+    where: { id: workspaceId },
+    data: { plan: "PRO" },
+  });
+  await db.workspace.update({
+    where: { id: otherWorkspaceId },
+    data: { plan: "PRO" },
+  });
   const accepted = await Promise.all([accept(bob.cookie), accept(bob.cookie)]);
   assert.deepEqual(accepted.map((r) => r.status).sort(), [303, 410]);
   assert.equal(
@@ -976,4 +1065,65 @@ test("workspace identity, private document uploads and Office previews", async (
   );
   const overview = await request(bob.workspace, { cookie: invitedCookie });
   assert.match(await overview.text(), /New admin&#39;s workspace/);
+
+  // The two invitees race for one allocated seat. Losing acceptance leaves its invitation usable.
+  const next = await register("Next");
+  const verifyNext = new URL(messages.at(-1).text.split("\n").at(-1));
+  assert.equal(
+    (await confirmEmail(verifyNext.searchParams.get("token"))).status,
+    200,
+  );
+  const aliceLogin = await login(alice.email, password);
+  const applicants = [
+    {
+      email: alice.email,
+      cookie: aliceLogin.headers.get("set-cookie").split(";")[0],
+    },
+    next,
+  ];
+  const claims = [];
+  for (const applicant of applicants) {
+    assert.equal(
+      (await teamInvite(ownerCookie, applicant.email, "Member")).status,
+      200,
+    );
+    const token = invitationLink().searchParams.get("token");
+    claims.push(() =>
+      request("/invitation", {
+        method: "POST",
+        cookie: applicant.cookie,
+        body: { token },
+      }),
+    );
+  }
+  await db.workspace.update({
+    where: { id: otherWorkspaceId },
+    data: { additionalSeats: 1 },
+  });
+  const results = await Promise.all(claims.map((claim) => claim()));
+  assert.deepEqual(results.map((r) => r.status).sort(), [303, 409]);
+  await quotaError(
+    results.find((r) => r.status === 409),
+    "seats",
+  );
+  assert.equal(
+    await db.membership.count({ where: { workspaceId: otherWorkspaceId } }),
+    3,
+  );
+  await db.workspace.update({
+    where: { id: otherWorkspaceId },
+    data: { plan: "FREE", additionalSeats: 0 },
+  });
+  assert.equal(
+    (await request(bob.workspace, { cookie: invitedCookie })).status,
+    200,
+  );
+  assert.match(
+    await (
+      await request(bob.workspace + "/settings/billing", {
+        cookie: ownerCookie,
+      })
+    ).text(),
+    /exceed the seat limit/,
+  );
 });

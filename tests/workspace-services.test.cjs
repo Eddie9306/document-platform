@@ -64,7 +64,7 @@ for (const [htmx, expected] of [
         render = t.mock.fn();
       const view = new WorkspaceViewService({
         get: () => htmx,
-        access: { workspace: { id: "studio" } },
+        access: { workspace: { id: "studio", plan: "FREE" } },
         query: { range: "-1" },
         store: { report },
         path: "/app/studio",
