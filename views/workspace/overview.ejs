@@ -1,0 +1,51 @@
+<div class="heading">
+  <div>
+    <h1>Workspace overview</h1>
+    <p>Document performance across <%= s.workspace %>.</p>
+  </div>
+  <%- include('../components/action', {
+    primary: true,
+    url: base + '/modals/upload',
+    icon: 'upload',
+    label: 'Upload document'
+  }) %>
+</div>
+<div class="sectiontitle">
+  <h2>At a glance</h2>
+  <%- include('../components/period') %>
+</div>
+<div class="metrics">
+  <%
+    for (const [label, value, icon, caption] of [
+        ['Total documents', s.docs.length, 'files', 'In your workspace'],
+        ['Document views', report.views, 'eye', 'Page views this period'],
+        ['Active links', s.links.filter(l => s.state(l) === 'Active').length, 'link-2',
+          'Available to visitors'
+        ]
+      ]) {
+  %>
+    <div>
+      <label>
+        <%- include('../components/icon', {
+          name: icon
+        }) %>
+        <%= label %>
+      </label><strong><%= value.toLocaleString() %></strong><small><%= caption %></small>
+    </div>
+  <% } %>
+</div>
+<%- include('../components/chart') %>
+<div class="twocol">
+  <%- include('../components/ranked', { titleText: 'Most viewed documents' }) %>
+  <section class="panel">
+    <div class="sectiontitle">
+      <h2>Recent activity</h2>
+      <a class="textlink" href="<%= base %>/analytics">View all ↗</a>
+    </div>
+    <% for (const v of report.visits.slice(0, 4)) { %>
+      <a class="datarow feed" href="<%= base %>/analytics/sessions/<%= v.id %>"><span class="fileicon">
+          <%- include('../components/icon', { name: 'eye' }) %>
+        </span><span><b><%= v.email.split('@')[0] || 'Anonymous visitor' %></b> opened a document<small><%= s.docs.find(d => d.id === v.doc)?.name || 'Deleted document' %></small></span></a>
+    <% } %>
+  </section>
+</div>

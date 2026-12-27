@@ -1,0 +1,18 @@
+<a class="textlink" href="<%= base %>/analytics">← Analytics</a>
+<div class="heading">
+  <div>
+    <h1>Session details</h1>
+    <p><%= visit.email || 'Anonymous visitor' %> · <%= new Date(visit.time).toLocaleString() %></p>
+  </div>
+</div>
+<section class="panel">
+  <div class="sectiontitle">
+    <div>
+      <h2><%= s.docs.find(d => d.id === visit.doc)?.name || 'Deleted document' %></h2>
+      <p><%= s.link(visit.link).name %> · <%= visit.downloads %> downloads initiated</p>
+    </div>
+  </div>
+  <% for (let i = 1; i <= 3; i++) { %>
+    <div class="datarow"><b>Page <%= i %></b><span><%= i in visit.pages ? Math.round(visit.pages[i]) + 's estimated active time' : 'Unviewed' %></span></div>
+  <% } %>
+</section>

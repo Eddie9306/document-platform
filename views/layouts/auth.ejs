@@ -1,0 +1,73 @@
+<%
+  const titles = {
+    login: 'Welcome back',
+    register: 'Create your workspace',
+    'forgot-password': 'Reset your password',
+    'reset-password': 'Choose a new password',
+    'verify-email': 'Verify your email'
+  };
+  const help = {
+    login: 'Enter your demo workspace.',
+    register: 'Start with a sample document library.',
+    'forgot-password': 'Continue to the simulated password reset.',
+    'reset-password': 'Use a sample password for this demo.',
+    'verify-email': 'Continue below to simulate email verification.'
+  };
+%>
+<%- include('../components/head', {
+  title: titles[mode]
+}) %>
+<body class="auth">
+  <header>
+    <%- include('../components/brand', { href: '/' }) %>
+  </header>
+  <main>
+    <h1><%= titles[mode] %></h1>
+    <p><%= help[mode] %></p>
+    <% if (mode === 'verify-email') { %>
+      <a class="btn primary" href="/app">Verify and enter demo →</a>
+    <% } else { %>
+      <form action="/<%= mode %>" method="post">
+        <% if (mode === 'register') { %>
+          <label>Full name
+            <input required autocomplete="off">
+          </label>
+        <% } %>
+        <% if (mode !== 'reset-password') { %>
+          <label>Email address
+            <input
+              required
+              type="email"
+              placeholder="you@company.com"
+            >
+          </label>
+        <% } %>
+        <% if (mode !== 'forgot-password') { %>
+          <label>Demo password
+            <input
+              required
+              type="password"
+              autocomplete="off"
+            >
+          </label>
+        <% } %>
+        <button class="btn primary"><%= ({
+          login: 'Log in',
+          register: 'Create workspace',
+          'forgot-password': 'Continue',
+          'reset-password': 'Reset password'
+        })[mode] %> →</button>
+      </form>
+    <% } %>
+    <% if (mode === 'login') { %>
+      <div class="authlinks">
+        <a href="/forgot-password">Forgot password?</a>
+        <a href="/register">Create an account</a>
+      </div>
+    <% } else { %>
+      <a class="textlink" href="/login">Back to login</a>
+    <% } %>
+    <small>Demo authentication · No emails are sent.</small>
+  </main>
+</body>
+</html>

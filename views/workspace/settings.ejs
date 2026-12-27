@@ -1,0 +1,113 @@
+<div class="heading">
+  <div>
+    <h1>Settings</h1>
+    <p>Manage your profile, team, and subscription.</p>
+  </div>
+</div>
+<div class="tabs">
+  <%
+    for (const [label, url] of [
+        ['General', ''],
+        ['Members', '/members'],
+        ['Billing', '/billing']
+      ]) {
+  %>
+    <a class="<%= path === base + '/settings' + url ? 'selected' : '' %>" href="<%= base %>/settings<%= url %>"><%= label %></a>
+  <% } %>
+</div>
+<% if (path.endsWith('/members')) { %>
+  <section class="panel formpanel">
+    <h2>Workspace members</h2>
+    <% for (const m of s.members) { %>
+      <div class="datarow"><span><b><%= m.name %></b><small><%= m.email %></small></span>
+        <% if (m.id === 'owner') { %>
+          <span>Owner</span>
+        <% } else { %>
+          <form hx-patch="<%= base %>/members/<%= m.id %>">
+            <select name="role" aria-label="Member role">
+              <% for (const role of ['Member', 'Admin']) { %>
+                <option <%= m.role === role ? 'selected' : '' %>><%= role %></option>
+              <% } %>
+            </select>
+            <button class="btn">Save</button>
+          </form>
+          <button
+            class="textlink"
+            hx-delete="<%= base %>/members/<%= m.id %>"
+            hx-confirm="Remove this member?"
+          >Remove</button>
+        <% } %>
+      </div>
+    <% } %>
+    <h2>Invitations</h2>
+    <form hx-post="<%= base %>/invitations">
+      <label>Email address
+        <input
+          required
+          name="email"
+          type="email"
+        >
+      </label>
+      <button class="btn primary">Create demo invitation</button>
+    </form>
+    <% for (const i of s.invitations) { %>
+      <div class="datarow"><%= i.email %><span>Pending</span></div>
+    <% } %>
+  </section>
+<%
+  } else if (path.endsWith('/billing')) {
+    const limit = {
+      Free: 10,
+      Pro: 100,
+      Business: 1000
+    } [s.plan];
+%>
+<section class="panel formpanel">
+  <h2><%= s.plan %> plan</h2>
+  <p><%= s.docs.length %> of <%= limit %> documents · Illustrative usage limit</p>
+  <progress value="<%= s.docs.length %>" max="<%= limit %>"></progress>
+  <form hx-post="<%= base %>/settings/billing/checkout">
+    <label>Subscription plan<select name="plan">
+        <% for (const p of ['Free', 'Pro', 'Business']) { %>
+          <option <%= p === s.plan ? 'selected' : '' %>><%= p %></option>
+        <% } %>
+      </select>
+    </label>
+    <button class="btn primary">Update demo plan</button><small>No payment is collected.</small>
+  </form>
+</section>
+<% } else { %>
+  <section class="panel formpanel">
+    <h2>Personal profile</h2>
+    <form hx-patch="<%= base %>/settings">
+      <label>Full name
+        <input
+          required
+          name="name"
+          value="<%= s.profile.name %>"
+        >
+      </label>
+      <label>Email address
+        <input
+          required
+          type="email"
+          name="email"
+          value="<%= s.profile.email %>"
+        >
+      </label>
+      <button class="btn primary">Save profile</button>
+    </form>
+    <hr>
+    <h2>Workspace</h2>
+    <form hx-patch="<%= base %>/settings">
+      <label>Workspace name
+        <input
+          required
+          name="workspace"
+          value="<%= s.workspace %>"
+        >
+      </label>
+      <button class="btn">Save workspace</button>
+    </form>
+  </section>
+<% } %>

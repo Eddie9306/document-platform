@@ -1,0 +1,130 @@
+<div id="explorer">
+  <div class="heading">
+    <div>
+      <% if (folder) { %>
+        <a class="textlink" href="?folderId=<%= folder.parent %>">← Parent folder</a>
+      <% } %>
+      <h1><%= folder?.name || 'Documents' %></h1>
+      <p>Browse and manage your workspace library.</p>
+    </div>
+    <div class="actions">
+      <%- include('../components/action', {
+        primary: false,
+        url: base + '/modals/folder?folderId=' + (folder?.id || ''),
+        icon: 'folder-plus',
+        label: 'New folder'
+      }) %>
+      <%- include('../components/action', {
+        primary: true,
+        url: base + '/modals/upload?folderId=' + (folder?.id || ''),
+        icon: 'upload',
+        label: 'Upload document'
+      }) %>
+    </div>
+  </div>
+  <form
+    class="toolbar"
+    hx-get="<%= base %>/documents"
+    hx-target="#explorer"
+    hx-swap="outerHTML"
+    hx-trigger="input changed delay:300ms from:input[type=search], change from:select, submit"
+    hx-push-url="true"
+  >
+    <input
+      type="hidden"
+      name="folderId"
+      value="<%= folder?.id || '' %>"
+    >
+    <label class="search">
+      <%- include('../components/icon', { name: 'search' }) %>
+      <input
+        id="library-search"
+        name="q"
+        type="search"
+        aria-label="Search documents and folders"
+        placeholder="Search documents and folders"
+        value="<%= q.q || '' %>"
+      >
+    </label>
+    <select name="filter" aria-label="Filter documents">
+      <option>All documents</option>
+      <option value="shared" <%= q.filter === 'shared' ? 'selected' : '' %>>Shared documents</option>
+    </select>
+  </form>
+  <% if (folders.length) { %>
+    <h2>Folders</h2>
+    <div class="folderlist">
+      <% for (const f of folders) { %>
+        <a href="?folderId=<%= f.id %>">
+          <%- include('../components/icon', { name: 'folder' }) %>
+          <b><%= f.name %></b><span>→</span>
+        </a>
+      <% } %>
+    </div>
+  <% } %>
+  <h2>Files</h2>
+  <div class="panel tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Document name</th>
+          <th>Pages</th>
+          <th>Added</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const d of docs) { %>
+          <tr>
+            <td>
+              <a class="filelink" href="<%= base %>/documents/<%= d.id %>"><span class="fileicon">
+                  <%- include('../components/icon', { name: 'file-text' }) %>
+                </span><b><%= d.name %></b></a>
+            </td>
+            <td>3</td>
+            <td><%= new Date(d.created).toLocaleDateString('en-US', {
+              month: 'short',
+              day: 'numeric'
+            }) %></td>
+            <td>
+              <button
+                class="textlink"
+                hx-get="<%= base %>/modals/rename?doc=<%= d.id %>"
+                hx-target="#modal"
+              >Rename</button>
+            </td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+    <% if (!docs.length) { %>
+      <div class="empty">
+        <h3>No documents found</h3>
+        <p>Try another search or add a sample PDF.</p>
+      </div>
+    <% } %>
+  </div>
+  <div class="pager"><small><%= total %> documents · Page <%= page %> of <%= pages %></small>
+    <div>
+      <%
+        for (const [label, n] of [
+            ['Previous', page - 1],
+            ['Next', page + 1]
+          ]) {
+          const url = '?' + new URLSearchParams({
+            ...q,
+            page: String(n)
+          });
+      %>
+        <button
+          class="btn"
+          <%= n < 1 || n > pages ? 'disabled' : '' %>
+          hx-get="<%= url %>"
+          hx-target="#explorer"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+        ><%= label %></button>
+      <% } %>
+    </div>
+  </div>
+</div>

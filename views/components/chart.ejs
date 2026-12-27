@@ -1,0 +1,15 @@
+<section class="panel chartpanel">
+  <div class="sectiontitle">
+    <div>
+      <h2>Engagement over time</h2>
+      <p>Page views and viewing sessions</p>
+    </div><span class="legend"><i></i>Views <i></i>Sessions</span>
+  </div>
+  <div class="chart">
+    <canvas
+      data-series="<%= JSON.stringify(report.series) %>"
+      aria-label="Daily page views and viewing sessions"
+      role="img"
+    ></canvas>
+  </div>
+</section>

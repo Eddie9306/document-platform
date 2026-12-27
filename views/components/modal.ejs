@@ -1,0 +1,156 @@
+<%
+  const titles = {
+    share: link ? 'Edit share link' : 'Create share link',
+    upload: 'Upload document',
+    folder: 'New folder',
+    rename: 'Rename document',
+    move: 'Move document',
+    delete: 'Delete document',
+    revoke: 'Revoke link'
+  };
+  const urls = {
+    share: link ? '/links/' + link.id : '/documents/' + (doc?.id || s.docs[0]?.id) + '/links',
+    upload: '/documents/uploads',
+    folder: '/folders',
+    rename: '/documents/' + doc?.id,
+    move: '/documents/' + doc?.id,
+    delete: '/documents/' + doc?.id,
+    revoke: '/links/' + link?.id + '/revoke'
+  };
+  const method = kind === 'delete' ? 'delete' : (['rename', 'move'].includes(kind) || kind ===
+    'share' && link) ? 'patch' : 'post';
+%>
+<dialog
+  aria-labelledby="dialog-title"
+  x-data="{protect:<%= Boolean(link?.secret) %>,expire:<%= Boolean(link?.expires) %>,documentId:'<%= doc?.id || s.docs[0]?.id %>'}"
+  x-init="$el.showModal()"
+  @click="if($event.target===$el)$el.close()"
+  @close="$el.remove()"
+>
+  <div class="sectiontitle">
+    <h2 id="dialog-title"><%= titles[kind] %></h2>
+    <button
+      class="iconbtn"
+      @click="$el.closest('dialog').close()"
+      aria-label="Close dialog"
+    >✕</button>
+  </div>
+  <form
+    hx-<%= method %>="<%= base + urls[kind] %>"
+    <% if (kind === 'share' && !doc) { %>@htmx:config-request.camel="$event.detail.path='<%= base %>/documents/'+documentId+'/links'"
+    <% } %>
+  >
+    <% if (kind === 'share' && !doc) { %>
+      <label>Document<select x-model="documentId">
+          <% for (const d of s.docs) { %>
+            <option value="<%= d.id %>"><%= d.name %></option>
+          <% } %>
+        </select>
+      </label>
+    <% } %>
+    <% if (kind === 'upload') { %>
+      <div class="sample">
+        <%- include('icon', { name: 'file-text' }) %>
+        <div><b>Northline brand proposal.pdf</b><small>Sample PDF · 3 pages</small></div>
+      </div>
+      <p>This demo adds the included PDF to your workspace.</p>
+    <% } %>
+    <% if (['share', 'folder', 'upload', 'rename'].includes(kind)) { %>
+      <label><%= kind === 'share' ? 'Link name' : kind === 'folder' ? 'Folder name' : 'Document name' %>
+        <input
+          autofocus
+          name="name"
+          required
+          maxlength="100"
+          value="<%= kind === 'share' ? (link?.name || '') : kind === 'upload' ? 'Northline brand proposal' : kind ===
+            'rename' ? doc.name : '' %>"
+          placeholder="<%= kind === 'share' ? 'e.g. Client review' : '' %>"
+        >
+      </label>
+    <% } %>
+    <% if (kind === 'folder' || kind === 'upload') { %>
+      <input
+        type="hidden"
+        name="<%= kind === 'folder' ? 'parent' : 'folder' %>"
+        value="<%= q.folderId || '' %>"
+      >
+    <% } %>
+    <% if (kind === 'move') { %>
+      <label>Destination folder<select name="folder">
+          <option value="">Workspace root</option>
+          <% for (const f of s.folders) { %>
+            <option value="<%= f.id %>" <%= doc.folder === f.id ? 'selected' : '' %>><%= f.name %></option>
+          <% } %>
+        </select>
+      </label>
+    <% } %>
+    <% if (kind === 'share') { %>
+      <label class="switch">Require visitor email
+        <input
+          name="email"
+          type="checkbox"
+          <%= link?.email ? 'checked' : '' %>
+        >
+      </label>
+      <label class="switch">Password protection
+        <input
+          name="protect"
+          type="checkbox"
+          x-model="protect"
+        >
+      </label>
+      <label x-show="protect">Demo passphrase
+        <input
+          type="password"
+          name="password"
+          maxlength="128"
+          autocomplete="new-password"
+          :required="protect && <%= !link?.secret %>"
+          placeholder="<%= link?.secret ? 'Leave empty to keep current passphrase' : '' %>"
+        >
+      </label>
+      <label class="switch">Set expiration date
+        <input
+          name="expire"
+          type="checkbox"
+          x-model="expire"
+        >
+      </label>
+      <label x-show="expire">Expiration date
+        <input
+          name="expires"
+          type="date"
+          value="<%= link?.expires || '' %>"
+          :required="expire"
+        >
+      </label>
+      <label class="switch">Allow downloads
+        <input
+          name="download"
+          type="checkbox"
+          <%= !link || link.download ? 'checked' : '' %>
+        >
+      </label><small>Access controls are simulated in this demo.</small>
+    <% } %>
+    <% if (kind === 'delete' || kind === 'revoke') { %>
+      <p><%= kind === 'delete' ? 'Deleting “' + doc.name + '” will disable its share links.' :
+        'Visitors will lose access through “' + link.name + '”.' %></p>
+    <% } %>
+    <footer>
+      <button
+        type="button"
+        class="btn"
+        @click="$el.closest('dialog').close()"
+      >Cancel</button>
+      <button class="btn primary"><%= ({
+        upload: 'Add sample PDF',
+        folder: 'Create folder',
+        share: 'Save link',
+        delete: 'Delete document',
+        revoke: 'Revoke link',
+        move: 'Move document',
+        rename: 'Save changes'
+      })[kind] %></button>
+    </footer>
+  </form>
+</dialog>

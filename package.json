@@ -1,0 +1,35 @@
+{
+  "name": "folio-document-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc && tailwindcss -i styles/app.css -o public/app.css --minify",
+    "start": "node dist/main.js",
+    "lint": "tsc --noEmit",
+    "test": "node --test tests/*.test.cjs",
+    "format": "prettier --write \"src/**/*.ts\" \"public/js/*.{js,mjs}\" \"styles/**/*.css\" \"tests/**/*.cjs\" tailwind.config.js package.json tsconfig.json",
+    "format:check": "prettier --check \"src/**/*.ts\" \"public/js/*.{js,mjs}\" \"styles/**/*.css\" \"tests/**/*.cjs\" tailwind.config.js package.json tsconfig.json"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5",
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-express": "^11",
+    "alpinejs": "^3",
+    "chart.js": "^4",
+    "ejs": "^3",
+    "express": "^5",
+    "htmx.org": "^2",
+    "lucide": "npm:lucide-static@^0.468.0",
+    "pdfjs-dist": "4.10.38",
+    "reflect-metadata": "^0.2",
+    "rxjs": "^7"
+  },
+  "devDependencies": {
+    "@types/express": "^5",
+    "@types/node": "^22",
+    "prettier": "3.7.4",
+    "tailwindcss": "^3.4",
+    "typescript": "~5.8.3"
+  }
+}

@@ -1,0 +1,11 @@
+<section class="panel">
+  <div class="sectiontitle">
+    <h2><%= titleText %></h2>
+    <a class="textlink" href="<%= base %>/documents">All documents ↗</a>
+  </div>
+  <% for (const [i, row] of report.ranked.slice(0, 5).entries()) { %>
+    <a class="datarow ranked" href="<%= base %>/documents/<%= row.doc.id %>"><span class="muted number"><%= String(i + 1).padStart(2, '0') %></span><span class="fileicon">
+        <%- include('icon', { name: 'file-text' }) %>
+      </span><b><%= row.doc.name %></b><span><%= row.views.toLocaleString() %> <small>views</small></span></a>
+  <% } %>
+</section>

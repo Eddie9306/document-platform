@@ -1,0 +1,70 @@
+<%- include('../components/head', {
+  title: mode === 'unavailable' ? 'Link unavailable' : doc.name
+}) %>
+<body class="viewer">
+  <header>
+    <%- include('../components/brand', { href: '/' }) %>
+    <% if (doc) { %>
+      <b><%= doc.name %></b>
+    <% } %>
+    <small>Demo viewer</small>
+  </header>
+  <% if (mode === 'viewer') { %>
+    <main id="reader" data-url="/view/<%= link.token %>">
+      <div class="pagesurface">
+        <canvas aria-label="Document page"></canvas>
+        <p id="reader-status" role="status">Loading document…</p>
+      </div>
+      <div class="readerbar">
+        <button id="prev" aria-label="Previous page">←</button>
+        <output id="page">1 / 3</output>
+        <button id="next" aria-label="Next page">→</button><span></span>
+        <button id="out" aria-label="Zoom out">−</button>
+        <button id="in" aria-label="Zoom in">+</button>
+        <button id="full" aria-label="Full screen">
+          <%- include('../components/icon', { name: 'maximize' }) %>
+        </button>
+        <% if (link.download) { %>
+          <a href="/view/<%= link.token %>/download" aria-label="Download PDF">
+            <%- include('../components/icon', { name: 'download' }) %>
+          </a>
+        <% } %>
+      </div>
+    </main>
+    <script type="module" src="/js/viewer.mjs"></script>
+  <% } else { %>
+    <main class="access">
+      <h1><%= mode === 'unavailable' ? 'Link unavailable' : 'Access this document' %></h1>
+      <p><%= mode === 'unavailable' ?
+        'This link has expired or been revoked. Contact the sender for a new link.' :
+        'This demo link requires visitor details.' %></p>
+      <% if (mode === 'access') { %>
+        <form method="post" action="/view/<%= link.token %>/access">
+          <% if (link.email) { %>
+            <label>Email address
+              <input
+                name="email"
+                required
+                type="email"
+              >
+            </label>
+          <% } %>
+          <% if (link.secret) { %>
+            <label>Demo passphrase
+              <input
+                name="password"
+                required
+                type="password"
+              >
+            </label>
+          <% } %>
+          <% if (error) { %>
+            <p role="alert"><%= error %></p>
+          <% } %>
+          <button class="btn primary">View document →</button>
+        </form>
+      <% } %>
+    </main>
+  <% } %>
+</body>
+</html>

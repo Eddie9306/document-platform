@@ -1,0 +1,10 @@
+<button
+  class="<%= primary ? 'btn primary' : 'btn' %>"
+  hx-get="<%= url %>"
+  hx-target="#modal"
+>
+  <%- include('icon', {
+    name: icon
+  }) %>
+  <%= label %>
+</button>

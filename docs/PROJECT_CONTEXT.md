@@ -1,0 +1,161 @@
+# Document Sharing & Analytics — Product and technical context
+Version: initial planning, 2026-12-26. Product name not yet decided.
+
+## 1. Business and vision
+This is a separate side project from Cyclomatik, intended to be maintainable by one developer alongside a full-time job. Goal: build a self-service subscription SaaS that can be sold internationally from Colombia, initially in English and Spanish, with the US market and Latin American customers as potential audiences. Do not assume demand or pricing has been validated.
+
+Inspiration: Papermark and DocSend (secure document sharing and analytics), Content Snare (document collection), AirSlate (document workflows). Regional adjacent references: Proposeful, Go.Sincsia, Siigo, Deallink. These are references for functionality, not designs to reproduce. No conclusion of absence of competition or confirmed market gap.
+
+Value proposition: continue creating PDFs in Word, Canva or any other tool, then use our platform to share, control access, and measure engagement. Not an alternative general-purpose storage drive. Primary initial audiences to test: small B2B agencies, consultants, software companies and sales teams sharing proposals and presentations. Other segments include real estate, recruiters, startups, legal and accounting firms.
+
+### Future evolution (not MVP)
+1. Document Sharing & Analytics.
+2. Document Collection & Tracking: requests, checklists, submissions, reminders.
+3. Client Rooms: collaborative spaces, documents, requests and tasks.
+4. Document Workflow Automation: approvals, fixed configurable flows, signatures, expiration reminders.
+5. Document Intelligence: extraction, classification, validation, obligations and metadata using AI.
+Avoid generic workflow builders, AI, signatures and client rooms in MVP. The roadmap is a hypothesis, not a commitment.
+
+## 2. MVP scope
+- Register/login, email verification, password recovery; initial personal workspace and owner membership.
+- Workspace membership and roles (OWNER, ADMIN, MEMBER); invitations can follow initial single-user flow.
+- Private PDF upload, list/search, folders, move/rename/delete; no document replacement/versioning initially.
+- Multiple share links per document, optional password, email collection, expiration, revocation, download preference.
+- Mobile-responsive public PDF viewer, page navigation, zoom, full screen, access verification.
+- Analytics by document, link and session: opens, page views, approximate active page time, completion, initiated downloads.
+- Email notification of document opening (avoid duplicate spam).
+- Workspace subscriptions and plan limits; free/pro/business hypotheses, no validated prices.
+
+Out of scope: general-purpose file synchronization, sharing folders, other file formats, real-time collaboration, document editor, custom workflow builder, AI, microservices.
+
+## 3. Stack and architectural decisions
+NestJS (Express, unless a concrete reason to use another adapter) + EJS views + HTMX + Alpine.js + Tailwind CSS + TypeScript. One monolith, repository, deployment and application domain. PostgreSQL + Prisma. DigitalOcean App Platform and private DigitalOcean Spaces (S3 compatible). PDF.js for viewer; Chart.js for charts; Resend or equivalent transactional email provider; subscription provider to be chosen. Cookie-based sessions, persistent production session store; no in-memory production sessions. Add Redis/BullMQ only if async volume or operational needs justify them. Avoid SPA, React/Vue, separate API service, CQRS, event sourcing, Kubernetes. PostgreSQL with JSONB for flexible analytics event metadata; ClickHouse only if proven analytics bottleneck.
+
+Modules: identity, workspaces, documents, sharing, analytics, billing. Notifications and storage are supporting capabilities. Controllers handle HTTP, services own business logic, Prisma handles persistence. Keep shared infrastructure in infrastructure/; views and static assets in views/ and public/. Favor simple modular boundaries over strict Clean Architecture ceremony per entity.
+
+## 4. Domain model
+Fields below are conceptual snake_case database fields; use consistent TypeScript/Prisma conventions. IDs UUID; timestamps UTC.
+
+| Entity | Fields |
+|---|---|
+| User | id, email(unique), first_name, last_name, password_hash, email_verified_at?, created_at, updated_at |
+| Workspace | id, name, slug(unique), logo_key?, created_at, updated_at |
+| Membership | id, workspace_id, user_id, role, created_at; unique(workspace_id,user_id) |
+| Invitation | id, workspace_id, invited_by, email, role, token_hash, expires_at, accepted_at?, created_at |
+| Folder | id, workspace_id, parent_id?, name, created_by, created_at, updated_at |
+| Document | id, workspace_id, folder_id?, uploaded_by, name, original_filename, storage_key, mime_type, size_bytes, page_count?, status, created_at, updated_at, deleted_at? |
+| ShareLink | id, workspace_id, document_id, created_by, token (high-entropy secret; settle secure storage strategy), name, password_hash?, require_email, allow_download, expires_at?, revoked_at?, created_at, updated_at |
+| VisitorSession | id, workspace_id, share_link_id, visitor_email?, country_code?, user_agent?, started_at, last_activity_at, ended_at? |
+| AnalyticsEvent | id, workspace_id, session_id, type, page_number?, duration_ms?, metadata JSONB?, occurred_at, received_at |
+| Subscription | id, workspace_id, plan, status, provider_customer_id?, provider_subscription_id?, current_period_end?, created_at, updated_at |
+
+Relationships: User N:M Workspace through Membership. Workspace 1:N Folder, Document, ShareLink and analytics records; workspace 1:1 current subscription. Folder 1:N child folders/documents; Document 1:N ShareLink; ShareLink 1:N VisitorSession; VisitorSession 1:N AnalyticsEvent. Enforce tenant-consistent foreign keys and lookups, no folder cycles. Roles scoped per workspace, not global. Protect last owner. Document statuses UPLOADING, PROCESSING, READY, FAILED. Event types DOCUMENT_OPENED, PAGE_VIEWED, PAGE_TIME_RECORDED, DOCUMENT_DOWNLOADED. Plan enums FREE, PRO, BUSINESS. Technical records: auth sessions, reset/verification tokens, event deduplication IDs and billing webhook idempotency as needed. Exact constraints and delete behavior must be settled during implementation.
+
+## 5. User experience and screens
+Three active prototype layouts: auth, private app, public viewer. Sidebar: Overview, Documents, Links, Analytics, Settings.
+
+- Public marketing and pricing pages are deferred. The root URL opens the demo workspace.
+- Auth: Login, Register, Forgot Password, Reset Password, Verify Email.
+- Overview: document/view/active-link counts, graph, recent activity, popular documents.
+- Documents: folder navigation/breadcrumbs, table, search, filters, pagination, upload, new folder, rename/move/delete.
+- Document Details: metadata, create link, tabs for Links / Analytics / Activity.
+- Links: list links across documents, statuses, copy link, edit/revoke.
+- Create/Edit Share Link modal: friendly name, request email, password, expiration, allow downloads. Alpine controls conditional fields; HTMX submits.
+- Access Verification: email/password as required; email self-reported unless verified by a separate flow.
+- Public Viewer: PDF pages, zoom, navigation, mobile, full screen, download only when permitted by product, active view tracking.
+- Link Unavailable: generic expired/revoked/deleted error, avoid leaking information.
+- Analytics: period filters, summary, document comparisons, recent sessions, session detail with per-page time.
+- Settings: general/profile, members/invitations, billing/limits.
+Design: original professional minimal B2B application, Inter, neutral colors, one accent, Lucide, clean tables, accessible responsive interactions, loading/empty/error/success states. References for visual quality: Linear, Stripe, Notion; not exact copies.
+
+## 6. HTTP routes
+Private prefix P = /app/:workspaceId. All authenticated routes enforce membership/role. Page = full EJS, Partial = HTML for HTMX, JSON for programmatic client.
+
+Public/auth:
+GET / (redirect to demo workspace)
+GET /login, /register, /forgot-password, /reset-password, /verify-email (pages or redirect)
+POST /login, /register, /logout, /forgot-password, /reset-password (redirect or validation partial)
+GET /app (redirect to authorized workspace)
+GET P (overview)
+
+Documents:
+GET P/documents (page/partial; q, folderId, page filters)
+GET P/documents/:id (page)
+POST P/documents/uploads (JSON signed upload URL + pending record)
+POST P/documents/:id/complete (validate upload, partial/JSON)
+PATCH, DELETE P/documents/:id (partial)
+POST P/folders (partial)
+PATCH, DELETE P/folders/:id (partial)
+
+Sharing:
+GET P/links (page/partial)
+GET P/documents/:id/links (partial)
+POST P/documents/:id/links (partial)
+GET P/links/:id/edit (partial)
+PATCH P/links/:id (partial)
+POST P/links/:id/revoke (partial)
+GET P/links/:id/analytics (page/partial)
+
+Public viewer:
+GET /view/:token (access form or viewer)
+POST /view/:token/access (validate access, issue scoped session)
+POST /view/:token/sessions (start active viewing session, JSON)
+GET /view/:token/content (authorized content)
+POST /view/:token/events (batch validated events, JSON/204)
+GET /view/:token/download (authorized file; track initiated download)
+
+Analytics:
+GET P/analytics (page)
+GET P/analytics/summary, /activity (partials)
+GET P/analytics/chart (JSON)
+GET P/documents/:id/analytics, /activity (partials)
+GET P/analytics/sessions/:id (page/partial)
+
+Settings:
+GET, PATCH P/settings (page/partial)
+GET P/settings/members (page)
+POST P/invitations (partial)
+PATCH, DELETE P/members/:id (partial)
+GET P/settings/billing (page)
+POST P/settings/billing/checkout, /portal (redirect to provider)
+POST /webhooks/billing (signed, idempotent; provider TBD)
+Invitation acceptance route to be finalized.
+
+Use HTMX request header to choose a full page or partial where appropriate; vary caches by HX-Request (private content no shared caching), preserve browser navigation/history, handle validation and redirects correctly. No general-purpose duplicate REST API. Use JSON for direct uploads, charts, analytics event ingestion and external integrations.
+
+## 7. Security, storage, analytics
+- Store only metadata in Postgres, binaries in private S3. Use server-authorized short-lived signed uploads with a unique storage key; after completion verify size, actual format, limits, ownership; safely parse/scan untrusted PDFs before READY.
+- Public links have high-entropy secret tokens; do not leak tokens into logs/analytics/referrers. Hash passwords securely; decide secure token storage that supports copy links. Rate-limit access attempts; use scoped visitor-session credentials and recheck authorization/expiry/revocation for content requests.
+- Use secure HttpOnly cookie sessions, SameSite and appropriate CSRF protection; no in-memory sessions in production. Separate anonymous viewer and authenticated app authorization. Protect against XSS and unsafe EJS output; CSP compatible with libraries. Validate all inputs.
+- Direct signed uploads may need narrowly configured S3 CORS, although same-origin app/API do not.
+- Hiding the download button is not DRM: if raw PDF delivered to PDF.js, user can still obtain bytes. Avoid guarantees of preventing copying. More restrictive rendering can be explored later, with tradeoffs.
+- Start visitor session on actual viewer activity rather than GET alone (bots/link previews). Record page visibility while active, periodic batched heartbeats, cap implausible duration, use idempotency IDs and server-side validation. Deduplicate events and avoid counting overlapping visible pages twice in total session time. Completion = distinct observed pages / page_count; not verified reading. Self-entered email is not verified identity.
+- Minimize personal data, retention and IP/user-agent collection; disclose analytics; settle applicable privacy requirements before launch.
+- Revoke access on link/document removal; keep historical analytics as allowed by data retention policy. No document replacement before versioning. Use storage cleanup for abandoned uploads/deleted objects.
+- Subscription limits checked server-side. Webhooks verified and idempotent; do not store payment card data.
+
+## 8. Suggested repository structure
+src/modules/{identity,workspaces,documents,sharing,analytics,billing}/
+src/infrastructure/{database,storage,email}/
+src/app.module.ts, src/main.ts
+views/layouts/{app,auth,public,viewer}.ejs
+views/components/{sidebar,header,breadcrumbs,modal,pagination,empty-state,flash-message}.ejs
+views/{marketing,auth,dashboard,documents,sharing,viewer,analytics,settings}/
+views/documents/partials/, views/sharing/partials/, views/analytics/partials/
+public/{css,js,assets}/
+prisma/schema.prisma and migrations/
+docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
+
+## 9. Implementation sequence and initial task
+0. Install optional OpenAI frontend-skill in Codex if available; Figma MCP optional. Neither is a dependency of the product.
+1. Prototype: design system, original visual design, actual EJS pages/layouts/partials, sample data, HTMX and Alpine interactions. Build and run locally, inspect desktop/mobile. No real auth/storage/database/billing yet. Simulate the end-to-end journey: upload -> share -> visitor access -> analytics.
+2. Identity/workspace membership, tenant-scoped authorization, DB schema/tests.
+3. Document upload/validation, folders, private storage.
+4. Share links and viewer/session access.
+5. Analytics ingestion, aggregations, notifications.
+6. Invitations, subscription limits, billing, deployment and initial customer testing.
+
+Acceptance of first prototype: navigable links, correct private/public layouts, list/detail/tabs, working mock upload and share modal, viewer access and page interactions, illustrative analytics, empty/loading/error states, responsive design. Clearly label mock functionality and don't persist secrets. Use actual target stack from the start, not React prototypes.
+
+## 10. Unresolved decisions
+Product name/domain, visual brand, billing/payment provider and availability for Colombian business, initial pricing/limits, actual ICP and demand validation, storage and retention policies, email verification strategy for viewers, production session store, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. No application code has been implemented as part of this handoff.

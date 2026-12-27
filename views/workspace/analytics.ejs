@@ -1,0 +1,40 @@
+<% if (!doc) { %>
+  <div class="heading">
+    <div>
+      <h1><%= link ? link.name + ' analytics' : 'Analytics' %></h1>
+      <p>Visitor engagement and estimated active viewing time.</p>
+    </div>
+    <%- include('../components/period') %>
+  </div>
+<% } %>
+<div class="metrics four">
+  <%
+    for (const [label, val] of [
+        ['Page views', report.views.toLocaleString()],
+        ['Viewing sessions', report.visits.length],
+        ['Avg. active time', report.average + 's'],
+        ['Avg. completion', report.completion + '%']
+      ]) {
+  %>
+    <div>
+      <label><%= label %></label><strong><%= val %></strong>
+    </div>
+  <% } %>
+</div>
+<%- include('../components/chart') %>
+<div class="twocol">
+  <% if (!doc) { %>
+    <%- include('../components/ranked', { titleText: 'Document engagement' }) %>
+  <% } %>
+  <section class="panel">
+    <div class="sectiontitle">
+      <h2>Active time by page</h2>
+    </div>
+    <% for (const [i, n] of report.pageTime.entries()) { %>
+      <div class="barrow"><b>Page <%= i + 1 %></b>
+        <progress value="<%= n %>" max="<%= Math.max(...report.pageTime, 1) %>"></progress><small><%= Math.round(n / 60) %> min</small>
+      </div>
+    <% } %>
+  </section>
+</div>
+<%- include('activity') %>

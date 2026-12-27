@@ -1,0 +1,85 @@
+<%- include('../components/head', {
+  title
+}) %>
+<body x-data="{mobile:false}">
+  <script defer src="/vendor/chart/chart.umd.js"></script>
+  <button
+    x-show="mobile"
+    x-cloak
+    class="scrim"
+    @click="mobile=false"
+    aria-label="Close navigation"
+  ></button>
+  <aside :class="{open:mobile}" @keydown.escape.window="mobile=false">
+    <%- include('../components/brand', {
+      href: base
+    }) %>
+    <details class="workspace">
+      <summary><span class="workspace-logo">F</span><strong><%= s.workspace %></strong>
+        <%- include('../components/icon', { name: 'chevrons-up-down' }) %>
+      </summary>
+      <div class="dropdown">
+        <a href="<%= base %>"><%= s.workspace %> ✓</a>
+        <a href="<%= base %>/settings">Workspace settings</a>
+      </div>
+    </details>
+    <nav>
+      <%
+        for (const [label, url, icon] of [
+            ['Overview', '', 'layout-dashboard'],
+            ['Documents', '/documents', 'files'],
+            ['Links', '/links', 'link-2'],
+            ['Analytics', '/analytics', 'chart-no-axes-column-increasing'],
+            ['Settings', '/settings', 'settings-2']
+          ]) {
+          const active = url ? path.startsWith(base + url) : path === base;
+      %>
+        <a
+          class="navrow <%= active ? 'active' : '' %>"
+          href="<%= base + url %>"
+          <%- active ? 'aria-current="page"' : '' %>
+        >
+          <%- include('../components/icon', {
+            name: icon
+          }) %>
+          <%= label %>
+        </a>
+      <% } %>
+    </nav>
+    <div class="account"><small><i class="dot"></i>Demo workspace</small>
+      <details>
+        <summary><span class="avatar"><%= s.profile.name.split(' ').map(n => n[0]).slice(0, 2).join('') %></span><span><b><%= s.profile.name %></b><small>Workspace owner</small></span>
+          <%- include('../components/icon', { name: 'chevrons-up-down' }) %>
+        </summary>
+        <div class="dropdown up">
+          <a href="<%= base %>/settings">Personal profile</a>
+          <form method="post" action="/logout">
+            <button>Leave demo</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </aside>
+  <div class="frame">
+    <header class="topbar">
+      <button
+        class="mobile iconbtn"
+        @click="mobile=true"
+        aria-label="Open navigation"
+      >
+        <%- include('../components/icon', { name: 'menu' }) %>
+      </button>
+      <a href="<%= base %>">Workspace</a><span>/</span><b><%= title %></b>
+    </header>
+    <main>
+      <%- include('../workspace/' + view) %>
+    </main>
+  </div>
+  <div id="modal"></div>
+  <div
+    id="toast"
+    role="status"
+    hidden
+  ></div>
+</body>
+</html>

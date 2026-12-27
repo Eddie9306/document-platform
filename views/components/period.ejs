@@ -1,0 +1,14 @@
+<form method="get">
+  <label class="period">
+    <%- include('icon', { name: 'calendar-days' }) %>
+    <select
+      name="range"
+      aria-label="Date range"
+      onchange="this.form.submit()"
+    >
+      <% for (const n of [7, 30, 90]) { %>
+        <option value="<%= n %>" <%= range === n ? 'selected' : '' %>>Last <%= n %> days</option>
+      <% } %>
+    </select>
+  </label>
+</form>

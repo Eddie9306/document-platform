@@ -1,0 +1,30 @@
+<section class="panel tablewrap">
+  <div class="sectiontitle">
+    <h2>Recent visitor sessions</h2>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Visitor</th>
+        <th>Document</th>
+        <th>Started</th>
+        <th>Active time</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const v of report.visits.slice(0, 12)) { %>
+        <tr>
+          <td>
+            <a class="textlink" href="<%= base %>/analytics/sessions/<%= v.id %>"><%= v.email || 'Anonymous visitor' %></a>
+          </td>
+          <td><%= s.docs.find(d => d.id === v.doc)?.name || 'Deleted document' %></td>
+          <td><%= new Date(v.time).toLocaleDateString() %></td>
+          <td><%= Math.round(Object.values(v.pages).reduce((a, b) => a + b, 0)) %>s</td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+  <% if (!report.visits.length) { %>
+    <p class="empty">No viewing sessions in this period.</p>
+  <% } %>
+</section>

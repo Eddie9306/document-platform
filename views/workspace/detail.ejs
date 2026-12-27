@@ -1,0 +1,44 @@
+<a class="textlink" href="<%= base %>/documents">← Documents</a>
+<div class="heading">
+  <div>
+    <h1><%= doc.name %></h1>
+    <p>PDF document · 3 pages · Added <%= new Date(doc.created).toLocaleDateString() %></p>
+  </div>
+  <%- include('../components/action', {
+    primary: true,
+    url: base + '/modals/share?doc=' + doc.id,
+    icon: 'link-2',
+    label: 'Create share link'
+  }) %>
+</div>
+<section class="preview">
+  <img src="/assets/northline.png" alt="First page of the sample Northline brand proposal">
+  <div>
+    <h2>Document preview</h2>
+    <p>Northline brand proposal · Sample PDF</p>
+    <div class="actions">
+      <% for (const kind of ['rename', 'move', 'delete']) { %>
+        <button
+          class="btn"
+          hx-get="<%= base %>/modals/<%= kind %>?doc=<%= doc.id %>"
+          hx-target="#modal"
+        ><%= kind[0].toUpperCase() + kind.slice(1) %></button>
+      <% } %>
+    </div>
+  </div>
+</section>
+<div x-data="{tab:'links'}">
+  <div class="tabs">
+    <% for (const t of ['links', 'analytics', 'activity']) { %>
+      <button
+        :class="{selected:tab==='<%= t %>'}"
+        @click="tab='<%= t %>'"
+        hx-get="<%= base %>/documents/<%= doc.id %>/<%= t %>"
+        hx-target="#detailtab"
+      ><%= t[0].toUpperCase() + t.slice(1) %></button>
+    <% } %>
+  </div>
+  <div id="detailtab">
+    <%- include('links') %>
+  </div>
+</div>

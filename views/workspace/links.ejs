@@ -1,0 +1,91 @@
+<% if (!doc) { %>
+  <div class="heading">
+    <div>
+      <h1>Share links</h1>
+      <p>Manage visitor access across your documents.</p>
+    </div>
+    <% if (s.docs.length) { %>
+      <%- include('../components/action', {
+        primary: true,
+        url: base + '/modals/share',
+        icon: 'plus',
+        label: 'Create share link'
+      }) %>
+    <% } %>
+  </div>
+<% } %>
+<div class="panel tablewrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Link name</th>
+        <% if (!doc) { %>
+          <th>Document</th>
+        <% } %>
+        <th>Status</th>
+        <th>Views</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <%
+        const list = s.links.filter(l => s.docs.some(d => d.id === l.doc) && (!doc || doc.id === l.doc));
+        for (const l of list) {
+          const state = s.state(l);
+      %>
+        <tr>
+          <td>
+            <a href="/view/<%= l.token %>"><b><%= l.name %> ↗</b></a>
+          </td>
+          <% if (!doc) { %>
+            <td>
+              <a href="<%= base %>/documents/<%= l.doc %>"><%= s.doc(l.doc).name %></a>
+            </td>
+          <% } %>
+          <td><span class="badge <%= state === 'Active' ? 'live' : '' %>"><%= state %></span></td>
+          <td>
+            <a href="<%= base %>/links/<%= l.id %>/analytics"><%= s.visits.filter(v => v.link === l.id).reduce((n, v) => n + Object.keys(v.pages).length, 0) %></a>
+          </td>
+          <td>
+            <div class="actions">
+              <button
+                class="iconbtn"
+                data-copy="/view/<%= l.token %>"
+                title="Copy link"
+                aria-label="Copy link"
+              >
+                <%- include('../components/icon', { name: 'copy' }) %>
+              </button>
+              <button
+                class="iconbtn"
+                hx-get="<%= base %>/links/<%= l.id %>/edit"
+                hx-target="#modal"
+                title="Edit link"
+                aria-label="Edit link"
+              >
+                <%- include('../components/icon', { name: 'pencil' }) %>
+              </button>
+              <% if (!l.revoked) { %>
+                <button
+                  class="iconbtn"
+                  hx-get="<%= base %>/modals/revoke?link=<%= l.id %>"
+                  hx-target="#modal"
+                  aria-label="Revoke link"
+                  title="Revoke link"
+                >
+                  <%- include('../components/icon', { name: 'unlink' }) %>
+                </button>
+              <% } %>
+            </div>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+  <% if (!list.length) { %>
+    <div class="empty">
+      <h3>No share links yet</h3>
+      <p>Create a link to share this document.</p>
+    </div>
+  <% } %>
+</div>
