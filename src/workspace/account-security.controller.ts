@@ -26,9 +26,12 @@ export class AccountSecurityController {
   }
   @Get()
   async settings(@Res() res: Response) {
-    return this.page(res, {
-      enabled: await this.mfa.enabled(this.view.access.user.id),
-    });
+    const { id } = this.view.access.user;
+    const [enabled, securityEvents] = await Promise.all([
+      this.mfa.enabled(id),
+      this.mfa.recentSecurityEvents(id),
+    ]);
+    return this.page(res, { enabled, securityEvents });
   }
   @Post("setup")
   async setup(

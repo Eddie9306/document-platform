@@ -1434,5 +1434,35 @@ test("workspace identity, private document uploads and Office previews", async (
     ).status,
     303,
   );
+  const activity = await db.accountSecurityEvent.findMany({
+    where: { userId: enrolled.userId },
+    orderBy: { id: "desc" },
+    select: { action: true },
+  });
+  assert.deepEqual(
+    activity.map((event) => event.action),
+    [
+      "MFA_DISABLED",
+      "RECOVERY_CODE_USED",
+      "RECOVERY_CODE_USED",
+      "RECOVERY_CODE_USED",
+      "MFA_ENABLED",
+    ],
+  );
+  const personalHistory = await request(security, { cookie: recoverySession });
+  assert.equal(personalHistory.status, 200);
+  const historyHtml = await personalHistory.text();
+  assert.match(historyHtml, /Two-step verification disabled/);
+  assert.equal([...historyHtml.matchAll(/Recovery code used/g)].length, 3);
+  for (const value of [seed, ...codes]) assert.ok(!historyHtml.includes(value));
+  const otherHistory = await request(
+    bob.workspace + "/settings/security?userId=" + enrolled.userId,
+    { cookie: ownerCookie },
+  );
+  assert.equal(otherHistory.status, 200);
+  assert.match(
+    await otherHistory.text(),
+    /No two-step verification activity recorded yet/,
+  );
   assert.equal((await login(next.email, replacementPassword)).status, 303);
 });

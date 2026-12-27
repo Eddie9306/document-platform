@@ -104,4 +104,6 @@ On any plan, open **Settings → Security**, enter your current password and sca
 
 For enrolled accounts the password opens a five-minute challenge. Enter an authenticator code or a saved recovery code to start the session. Five failed attempts exhaust the challenge window. MFA applies across the account’s workspaces; public document access uses the independent viewer flow. Password recovery invalidates open challenges and preserves MFA. To disable MFA, supply the current password and a fresh authenticator code or an unused recovery code.
 
+Settings → Security shows the latest 20 MFA events for the signed-in account across its workspaces, newest first in UTC. History starts when the audit migration is deployed. Enabling MFA, disabling MFA and successfully using a recovery code each record an event in the same transaction as the action.
+
 Provision a stable, random 32-byte key (64 hex characters) in `MFA_ENCRYPTION_KEY` for each deployment. Compose reads it from the ignored local `.env`. Back up the production key separately from PostgreSQL. Replacing it requires migrating existing encrypted seeds; generating a new key on restart would break enrolled authenticators. Keep the server clock synchronized. Account recovery without either the authenticator or a saved recovery code requires a separately defined support policy.

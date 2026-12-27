@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  securityEvents       AccountSecurityEvent[]
   mfa                  AccountMfa?
   auditEvents          AuditEvent[]
   sentInvitations      Invitation[]
@@ -105,6 +106,22 @@ model Invitation {
   inviter     User      @relation(fields: [invitedBy], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, email])
+}
+
+enum AccountSecurityAction {
+  MFA_ENABLED
+  MFA_DISABLED
+  RECOVERY_CODE_USED
+}
+
+model AccountSecurityEvent {
+  id        BigInt                @id @default(autoincrement())
+  userId    String                @db.Uuid
+  action    AccountSecurityAction
+  createdAt DateTime              @default(now())
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, id])
 }
 
 model AccountMfa {

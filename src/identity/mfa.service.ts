@@ -80,6 +80,15 @@ export class MfaService {
     )?.enabledAt;
   }
 
+  recentSecurityEvents(userId: string) {
+    return this.db.accountSecurityEvent.findMany({
+      where: { userId },
+      orderBy: { id: "desc" },
+      take: 20,
+      select: { action: true, createdAt: true },
+    });
+  }
+
   private async lock(tx: Prisma.TransactionClient, userId: string) {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId}::uuid FOR UPDATE`;
   }
@@ -169,6 +178,9 @@ export class MfaService {
       await tx.session.deleteMany({
         where: { userId, digest: { not: current } },
       });
+      await tx.accountSecurityEvent.create({
+        data: { userId, action: "MFA_ENABLED" },
+      });
       return codes;
     });
   }
@@ -182,11 +194,19 @@ export class MfaService {
     await this.db.$transaction(async (tx) => {
       const current = await this.session(tx, userId, digest);
       const factor = await tx.accountMfa.findUnique({ where: { userId } });
-      if (!factor?.enabledAt || !consume(factor, code))
+      const proof = factor?.enabledAt && consume(factor, code);
+      if (!proof)
         throw new BadRequestException(
           "Enter a fresh authenticator code or an unused recovery code.",
         );
+      if (proof.recoveryDigests)
+        await tx.accountSecurityEvent.create({
+          data: { userId, action: "RECOVERY_CODE_USED" },
+        });
       await tx.accountMfa.delete({ where: { userId } });
+      await tx.accountSecurityEvent.create({
+        data: { userId, action: "MFA_DISABLED" },
+      });
       await tx.session.deleteMany({
         where: { userId, digest: { not: current } },
       });
@@ -261,6 +281,10 @@ export class MfaService {
           failedAttempts: 0,
         },
       });
+      if (proof.recoveryDigests)
+        await tx.accountSecurityEvent.create({
+          data: { userId, action: "RECOVERY_CODE_USED" },
+        });
       const session = credentials();
       await tx.session.create({ data: { userId, ...session.data } });
       return { token: session.token, workspace: membership.workspaceId };

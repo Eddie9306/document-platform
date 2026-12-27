@@ -45,6 +45,28 @@
       </form>
     <% } %>
   </section>
+  <% if (locals.securityEvents) { %>
+    <section class="panel tablewrap">
+      <div class="sectiontitle"><h2>Recent account security activity</h2></div>
+      <% if (!securityEvents.length) { %>
+        <p class="empty">No two-step verification activity recorded yet.</p>
+      <% } else { %>
+        <table>
+          <caption class="sr-only">Your latest 20 two-step verification events</caption>
+          <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Activity</th></tr></thead>
+          <tbody>
+            <% const labels = { MFA_ENABLED: 'Two-step verification enabled', MFA_DISABLED: 'Two-step verification disabled', RECOVERY_CODE_USED: 'Recovery code used' }; %>
+            <% for (const event of securityEvents) { const time = event.createdAt.toISOString(); %>
+              <tr>
+                <td><time datetime="<%= time %>"><%= time.slice(0, 19).replace('T', ' ') %></time></td>
+                <td><%= labels[event.action] %></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      <% } %>
+    </section>
+  <% } %>
 <% } else if (path.endsWith('/audit')) { %>
   <section class="panel tablewrap">
     <div class="sectiontitle"><h2>Workspace access history</h2></div>
