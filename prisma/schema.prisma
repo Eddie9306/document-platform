@@ -25,12 +25,14 @@ model User {
 }
 
 model Workspace {
-  documents   Document[]
-  folders     Folder[]
-  id          String       @id @default(uuid()) @db.Uuid
-  name        String       @db.VarChar(128)
-  createdAt   DateTime     @default(now())
-  memberships Membership[]
+  analyticsVisits AnalyticsVisit[]
+  downloads       AnalyticsDownload[]
+  documents       Document[]
+  folders         Folder[]
+  id              String              @id @default(uuid()) @db.Uuid
+  name            String              @db.VarChar(128)
+  createdAt       DateTime            @default(now())
+  memberships     Membership[]
 }
 
 enum Role {
@@ -83,26 +85,27 @@ model Folder {
 }
 
 model Document {
-  shareLinks  ShareLink[]
-  id          String         @id @default(uuid()) @db.Uuid
-  workspaceId String         @db.Uuid
-  uploadedBy  String         @db.Uuid
-  folderId    String?        @db.Uuid
-  name        String         @db.VarChar(100)
-  filename    String         @db.VarChar(255)
-  format      String         @db.VarChar(4)
-  size        Int
-  pages       Int?
-  status      DocumentStatus @default(UPLOADING)
-  staged      Boolean        @default(true)
-  originalKey String?
-  previewKey  String?
-  leaseUntil  DateTime?
-  error       String?
-  createdAt   DateTime       @default(now())
-  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user        User           @relation(fields: [uploadedBy], references: [id])
-  folder      Folder?        @relation(fields: [workspaceId, folderId], references: [workspaceId, id], onDelete: Restrict)
+  lastOpenNoticeDay DateTime?      @db.Date
+  shareLinks        ShareLink[]
+  id                String         @id @default(uuid()) @db.Uuid
+  workspaceId       String         @db.Uuid
+  uploadedBy        String         @db.Uuid
+  folderId          String?        @db.Uuid
+  name              String         @db.VarChar(100)
+  filename          String         @db.VarChar(255)
+  format            String         @db.VarChar(4)
+  size              Int
+  pages             Int?
+  status            DocumentStatus @default(UPLOADING)
+  staged            Boolean        @default(true)
+  originalKey       String?
+  previewKey        String?
+  leaseUntil        DateTime?
+  error             String?
+  createdAt         DateTime       @default(now())
+  workspace         Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user              User           @relation(fields: [uploadedBy], references: [id])
+  folder            Folder?        @relation(fields: [workspaceId, folderId], references: [workspaceId, id], onDelete: Restrict)
 
   @@index([workspaceId, folderId])
   @@index([status, leaseUntil])
@@ -146,4 +149,44 @@ model ViewerSession {
   grant       ViewerGrant @relation(fields: [grantDigest], references: [digest], onDelete: Cascade)
 
   @@index([grantDigest, startedAt])
+}
+
+// Reporting records outlive short-lived access grants and deleted document objects.
+model AnalyticsVisit {
+  id          String         @id @db.Uuid
+  workspaceId String         @db.Uuid
+  documentId  String         @db.Uuid
+  linkId      String         @db.Uuid
+  email       String         @db.VarChar(254)
+  pageCount   Int
+  startedAt   DateTime
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  events      PageInterval[]
+
+  @@index([workspaceId, startedAt])
+}
+
+model PageInterval {
+  visitId    String         @db.Uuid
+  eventId    String         @db.Uuid
+  page       Int
+  startMs    Int
+  endMs      Int
+  creditedMs Int
+  visit      AnalyticsVisit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@id([visitId, eventId])
+  @@index([visitId, endMs])
+}
+
+model AnalyticsDownload {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @db.Uuid
+  documentId  String    @db.Uuid
+  linkId      String    @db.Uuid
+  visitId     String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
 }

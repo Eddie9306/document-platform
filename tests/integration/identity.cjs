@@ -544,13 +544,20 @@ test("workspace identity, private document uploads and Office previews", async (
     (await request(tokenPath + "/download", { cookie: visitor })).status,
     403,
   );
-  const startVisit = await request(tokenPath + "/sessions", {
-    method: "POST",
-    cookie: visitor,
-  });
+  const requestId = randomUUID();
+  const openVisit = (id) =>
+    request(tokenPath + "/sessions", {
+      body: { requestId: id },
+      method: "POST",
+      cookie: visitor,
+    });
+  const startVisit = await openVisit(requestId);
   assert.equal(startVisit.status, 201);
   const sessionId = (await startVisit.json()).id;
-  const heartbeat = () =>
+  assert.equal((await (await openVisit(requestId)).json()).id, sessionId);
+  assert.notEqual((await (await openVisit(randomUUID())).json()).id, sessionId);
+  const event = { eventId: randomUUID(), page: 1, startMs: 0, endMs: 1000 };
+  const heartbeat = (events = [event]) =>
     fetch(origin + tokenPath + "/events", {
       method: "POST",
       headers: {
@@ -558,8 +565,31 @@ test("workspace identity, private document uploads and Office previews", async (
         Cookie: visitor,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ id: sessionId, page: 1, seconds: 5 }),
+      body: JSON.stringify({ id: sessionId, events }),
     });
+  await Promise.all([heartbeat(), heartbeat()]);
+  assert.equal(
+    await db.pageInterval.count({ where: { visitId: sessionId } }),
+    1,
+  );
+  assert.equal(
+    (
+      await heartbeat([
+        { eventId: randomUUID(), page: 2, startMs: 500, endMs: 1500 },
+      ])
+    ).status,
+    201,
+  );
+  const credit = await db.pageInterval.aggregate({
+    where: { visitId: sessionId },
+    _sum: { creditedMs: true },
+  });
+  assert.equal(credit._sum.creditedMs, 1500);
+  assert.equal(
+    (await heartbeat([{ ...event, eventId: randomUUID(), page: 99999 }]))
+      .status,
+    400,
+  );
   assert.equal((await heartbeat()).status, 201);
 
   assert.equal(
@@ -642,6 +672,22 @@ test("workspace identity, private document uploads and Office previews", async (
     200,
   );
   assert.equal((await heartbeat()).status, 201);
+  const details = await own("/analytics/sessions/" + sessionId);
+  assert.equal(details.status, 200);
+  assert.match(await details.text(), /guest@example.test/);
+  assert.equal(
+    (
+      await request(bob.workspace + "/analytics/sessions/" + sessionId, {
+        cookie: bob.cookie,
+      })
+    ).status,
+    404,
+  );
+  const notices = messages.filter(
+    (m) => m.subject === "Your document was opened",
+  );
+  assert.equal(notices.length, 1);
+  assert.deepEqual(notices[0].to, [alice.email.toLowerCase()]);
   assert.ok((await (await own("/links")).text()).includes(tokenPath));
   await db.shareLink.update({
     where: { id: shared.id },
@@ -697,12 +743,20 @@ test("workspace identity, private document uploads and Office previews", async (
     200,
   );
   assert.equal(
+    await db.analyticsDownload.count({ where: { linkId: otherLink.id } }),
+    1,
+  );
+  assert.equal(
     (await request(doc, { method: "DELETE", cookie: alice.cookie })).status,
     200,
   );
   assert.equal(
     (await request(otherPath + "/download", { cookie: otherCookie })).status,
     404,
+  );
+  assert.match(
+    await (await own("/analytics/sessions/" + sessionId)).text(),
+    /guest@example.test/,
   );
   assert.match(await (await own("")).text(), /Alice Studio/);
   assert.equal(
@@ -754,7 +808,7 @@ test("workspace identity, private document uploads and Office previews", async (
     assert.ok(message.html.includes('href="' + url.href + '"'));
     return url;
   }
-  const first = await resetMessage(7);
+  const first = await resetMessage(8);
   const newPassword = randomUUID();
   const reset = (url, candidate) =>
     post(url.pathname, {
@@ -770,7 +824,7 @@ test("workspace identity, private document uploads and Office previews", async (
   assert.equal((await request(first.pathname + first.search)).status, 400);
   assert.equal((await reset(first, newPassword)).status, 400);
   await forgot(bob.email);
-  const fresh = await resetMessage(8);
+  const fresh = await resetMessage(9);
   const form = await request(fresh.pathname + fresh.search);
   assert.match(await form.text(), /autocomplete="new-password"/);
   const weak = await reset(fresh, "short");

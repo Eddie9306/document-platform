@@ -1,3 +1,4 @@
+import { trackViewer } from "./viewer-activity.mjs";
 import * as pdfjs from "/vendor/pdf/pdf.mjs";
 pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf/pdf.worker.mjs";
 const reader = document.querySelector("#reader"),
@@ -9,28 +10,14 @@ let pdf,
   page = 1,
   zoom = 1,
   job,
-  version = 0,
-  session,
-  started = performance.now();
-async function post(path, body) {
-  const res = await fetch(base + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    keepalive: true,
-  });
-  if (!res.ok) throw Error("Link unavailable");
-  return res.json();
-}
-function record() {
-  if (session && !document.hidden) {
-    const seconds = Math.min(15, (performance.now() - started) / 1000);
-    post("/events", { id: session, page, seconds }).catch(() => {
-      status.textContent = "Session tracking unavailable.";
-    });
-  }
-  started = performance.now();
-}
+  version = 0;
+const rendered =
+  reader.dataset.private === "true"
+    ? () => {}
+    : trackViewer(
+        base,
+        reader.querySelector('a[download], a[href$="/download"]'),
+      );
 async function draw() {
   const token = ++version;
   if (job) {
@@ -60,6 +47,8 @@ async function draw() {
     if (e.name === "RenderingCancelledException") return;
     throw e;
   }
+  if (token !== version) return;
+  rendered(page);
   document.querySelector("#page").textContent = page + " / " + pdf.numPages;
   document.querySelector("#prev").disabled = page === 1;
   document.querySelector("#next").disabled = page === pdf.numPages;
@@ -72,27 +61,18 @@ try {
     useSystemFonts: true,
   }).promise;
   await draw();
-  async function start() {
-    if (reader.dataset.private === "true" || session || document.hidden) return;
-    session = (await post("/sessions", {})).id;
-    started = performance.now();
-    record();
-  }
-  await start();
   document.querySelector("#next").onclick = () => {
     if (page < pdf.numPages) {
-      record();
+      rendered(null);
       page++;
       draw();
-      record();
     }
   };
   document.querySelector("#prev").onclick = () => {
     if (page > 1) {
-      record();
+      rendered(null);
       page--;
       draw();
-      record();
     }
   };
   document.querySelector("#in").onclick = () => {
@@ -107,13 +87,7 @@ try {
     document.fullscreenElement
       ? document.exitFullscreen()
       : reader.requestFullscreen();
-  setInterval(record, 10000);
-  addEventListener("pagehide", record);
   addEventListener("resize", draw);
-  document.addEventListener("visibilitychange", () => {
-    started = performance.now();
-    if (!document.hidden) start();
-  });
 } catch {
   status.textContent =
     "This document could not be opened. Refresh the page to check link access.";

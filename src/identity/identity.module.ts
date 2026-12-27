@@ -5,17 +5,16 @@ import { IdentityController } from "./identity.controller";
 import { IdentityService } from "./identity.service";
 import { WorkspaceGuard } from "./workspace.guard";
 
-import { ResendService } from "../infrastructure/email/resend.service";
+import { EmailModule } from "../infrastructure/email/email.module";
 import { EmailVerificationService } from "./email-verification.service";
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, EmailModule],
   controllers: [IdentityController],
   providers: [
     IdentityService,
     PasswordRecoveryService,
     WorkspaceGuard,
-    ResendService,
     EmailVerificationService,
   ],
   exports: [IdentityService, WorkspaceGuard],

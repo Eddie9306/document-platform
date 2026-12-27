@@ -1,3 +1,4 @@
+import { ActivityService } from "../analytics/activity.service";
 import { Injectable } from "@nestjs/common";
 import { DemoService } from "../demo.service";
 import { PrismaService } from "../infrastructure/database/prisma.service";
@@ -8,17 +9,21 @@ import { WorkspaceDemos } from "./workspace-demos.service";
 export class WorkspaceSnapshotService {
   constructor(
     private readonly db: PrismaService,
+    private readonly activity: ActivityService,
     private readonly demos: WorkspaceDemos,
   ) {}
-  async load(id: string) {
-    const [documents, links] = await Promise.all([
+  async load(id: string, includeHistory: boolean, detailId?: string) {
+    const [documents, links, history] = await Promise.all([
       this.documents(id),
       this.links(id),
+      includeHistory
+        ? this.activity.history(id, detailId)
+        : { visits: [], downloads: [] },
     ]);
     return Object.assign(
       Object.create(this.demos.forWorkspace(id)) as DemoService,
       documents,
-      { links },
+      { links, ...history },
     );
   }
   private async documents(workspaceId: string) {

@@ -1,3 +1,4 @@
+import { ActivityModule } from "../analytics/activity.module";
 import { WorkspaceViewModule } from "../workspace/workspace-view.module";
 import { SharingController } from "./sharing.controller";
 import { DocumentsModule } from "../documents/documents.module";
@@ -8,7 +9,7 @@ import { SharingService } from "./sharing.service";
 import { ViewerAccessService } from "./viewer-access.service";
 
 @Module({
-  imports: [PrismaModule, WorkspaceViewModule, DocumentsModule],
+  imports: [ActivityModule, PrismaModule, WorkspaceViewModule, DocumentsModule],
   controllers: [SharingController, ViewerController],
   providers: [SharingService, ViewerAccessService],
   exports: [SharingService, ViewerAccessService],

@@ -15,11 +15,17 @@ import { ViewerAccessService } from "./viewer-access.service";
 import { join } from "node:path";
 import { DocumentsService } from "../documents/documents.service";
 
+import {
+  ActivityService,
+  pageEvents,
+  uuidPattern,
+} from "../analytics/activity.service";
 import { WorkspaceDemos } from "../workspace/workspace-demos.service";
 
 @Controller()
 export class ViewerController {
   constructor(
+    private readonly activity: ActivityService,
     private readonly demos: WorkspaceDemos,
     private readonly sharing: SharingService,
     private readonly accessService: ViewerAccessService,
@@ -35,7 +41,7 @@ export class ViewerController {
     const resolved = await this.sharing.active(token);
     return {
       ...resolved,
-      store: this.demos.forWorkspace(resolved.doc.workspaceId),
+      store: null,
     };
   }
 
@@ -101,30 +107,56 @@ export class ViewerController {
     const { link: l, store, doc } = await this.active(token);
     const g = await this.accessService.grant(r, l);
     if (!g) throw new ForbiddenException();
-    if (r.path.endsWith("/download")) {
-      if (!l.download) throw new ForbiddenException();
-      const session = await this.accessService.session(g.digest);
-      if (session) {
-        const visit =
+    const downloading = r.path.endsWith("/download");
+    if (downloading && !l.download) throw new ForbiddenException();
+    const content = doc.workspaceId
+      ? await this.documents.content(doc.workspaceId, doc.id)
+      : null;
+    if (downloading) {
+      const id = r.query.session;
+      if (id !== undefined && (typeof id !== "string" || !uuidPattern.test(id)))
+        throw new ForbiddenException();
+      const session = await this.accessService.session(g.digest, id);
+      if (id && !session) throw new ForbiddenException();
+      if (doc.workspaceId)
+        await this.activity.download(
+          {
+            id: doc.id,
+            workspaceId: doc.workspaceId,
+            pages: doc.pages ?? null,
+          },
+          l.id,
+          session?.id,
+        );
+      else if (store && session) {
+        const v =
           store.visits.find((v) => v.id === session.id) ??
           store.visit(l, g.email, session);
-        visit.downloads++;
+        v.downloads++;
       }
       res.attachment(doc.name.replace(/\.(pdf|docx?|pptx?)$/i, "") + ".pdf");
     }
-
-    if (doc.workspaceId)
-      return res
-        .type("application/pdf")
-        .send(await this.documents.content(doc.workspaceId, doc.id));
+    if (content) return res.type("application/pdf").send(content);
     return res.sendFile(join(process.cwd(), "samples/proposal.pdf"));
   }
 
   @Post("view/:token/sessions")
-  async session(@Req() r: Request, @Param("token") token: string) {
-    const { link: l, store } = await this.active(token);
+  async session(
+    @Req() r: Request,
+    @Param("token") token: string,
+    @Body("requestId") requestId: unknown,
+  ) {
+    const { link: l, store, doc } = await this.active(token);
     const g = await this.accessService.grant(r, l);
     if (!g) throw new ForbiddenException();
+    if (!store && doc.workspaceId)
+      return this.activity.open(
+        g,
+        { id: doc.id, workspaceId: doc.workspaceId, pages: doc.pages ?? null },
+        l.id,
+        requestId,
+      );
+    if (!store) throw new ForbiddenException();
     const session = await this.accessService.startSession(g.digest);
     const v = store.visit(l, g.email, session);
     return { id: v.id };
@@ -134,27 +166,26 @@ export class ViewerController {
   async events(
     @Req() r: Request,
     @Param("token") token: string,
-    @Body() b: { id: string; page: number; seconds: number },
+    @Body()
+    b: { id: string; page?: number; seconds?: number; events?: unknown },
   ) {
-    const { link: l, store, doc } = await this.active(token),
-      g = await this.accessService.grant(r, l);
-    if (
-      !g ||
-      typeof b.id !== "string" ||
-      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id) ||
-      !Number.isInteger(b.page) ||
-      b.page < 1 ||
-      b.page > (doc.pages ?? 3) ||
-      !Number.isFinite(b.seconds)
-    )
+    const { link, store, doc } = await this.active(token);
+    const grant = await this.accessService.grant(r, link);
+    if (!grant || typeof b?.id !== "string" || !uuidPattern.test(b.id))
       throw new ForbiddenException();
-    const session = await this.accessService.session(g.digest, b.id);
+    const session = await this.accessService.session(grant.digest, b.id);
     if (!session) throw new ForbiddenException();
-    const v =
-      store.visits.find((v) => v.id === session.id) ??
-      store.visit(l, g.email, session);
-    v.pages[b.page] =
-      (v.pages[b.page] || 0) + Math.max(0, Math.min(15, b.seconds));
+    if (!store) await this.activity.record(session, doc.pages ?? 1, b);
+    else {
+      // Keep the public sample separate from customer reporting.
+      const visit =
+        store.visits.find((v) => v.id === session.id) ??
+        store.visit(link, grant.email, session);
+      for (const e of pageEvents(session, doc.pages ?? 3, b)) {
+        visit.pages[e.page] =
+          (visit.pages[e.page] ?? 0) + (e.endMs - e.startMs) / 1000;
+      }
+    }
     return { ok: true };
   }
 }

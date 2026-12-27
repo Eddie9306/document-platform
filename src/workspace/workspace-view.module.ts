@@ -1,3 +1,4 @@
+import { ActivityModule } from "../analytics/activity.module";
 import { Module } from "@nestjs/common";
 import { IdentityModule } from "../identity/identity.module";
 import { PrismaModule } from "../infrastructure/database/prisma.module";
@@ -7,7 +8,7 @@ import { WorkspaceViewService } from "./workspace-view.service";
 import { WorkspaceSnapshotService } from "./workspace-snapshot.service";
 
 @Module({
-  imports: [IdentityModule, PrismaModule],
+  imports: [ActivityModule, IdentityModule, PrismaModule],
   providers: [
     WorkspaceSnapshotService,
     WorkspaceDemos,

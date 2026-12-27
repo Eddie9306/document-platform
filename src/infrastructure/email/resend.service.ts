@@ -65,6 +65,64 @@ export class ResendService {
           action: reset ? "Choose a new password" : "Verify email address",
         },
       );
+      return this.deliver(
+        email,
+        kind,
+        subject,
+        instructions + " This link expires in " + expires + ".\n\n" + url.href,
+        html,
+      );
+    } catch {
+      this.logger.warn(`Unable to render ${kind} email.`);
+      return false;
+    }
+  }
+
+  async sendDocumentOpened(
+    email: string,
+    name: string,
+    workspaceId: string,
+    documentId: string,
+    day: string,
+  ) {
+    const url = new URL(
+      "/app/" + workspaceId + "/documents/" + documentId + "/analytics",
+      process.env.PUBLIC_APP_URL,
+    );
+    const subject = "Your document was opened";
+    const instructions = name + " was opened in Folio.";
+    const html = await renderFile(
+      join(process.cwd(), "views/emails/account-link.ejs"),
+      {
+        url: url.href,
+        subject,
+        heading: subject,
+        instructions,
+        expires: null,
+        action: "View document activity",
+      },
+    );
+    return this.deliver(
+      email,
+      "document opening",
+      subject,
+      instructions + "\n\n" + url.href,
+      html,
+      "document-open/" + documentId + "/" + day,
+    );
+  }
+
+  private async deliver(
+    email: string,
+    kind: string,
+    subject: string,
+    text: string,
+    html?: string,
+    idempotencyKey?: string,
+  ) {
+    const key = process.env.RESEND_API_KEY;
+    if (!key) return false;
+    try {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         redirect: "error",
@@ -72,18 +130,14 @@ export class ResendService {
         headers: {
           Authorization: "Bearer " + key,
           "Content-Type": "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         },
         body: JSON.stringify({
           from: process.env.EMAIL_FROM || "onboarding@resend.dev",
           to: [email],
           subject,
+          text,
           html,
-          text:
-            instructions +
-            " This link expires in " +
-            expires +
-            ".\n\n" +
-            url.href,
         }),
       });
       if (!response.ok)

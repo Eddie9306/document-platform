@@ -1,3 +1,4 @@
+import { engagementReport, type Visit } from "./analytics/engagement-report";
 import { field } from "./shared/field";
 import {
   BadRequestException,
@@ -32,15 +33,6 @@ export interface Share {
   download: boolean;
   revoked: boolean;
   revision: number;
-}
-export interface Visit {
-  id: string;
-  link: string;
-  doc: string;
-  email: string;
-  time: number;
-  pages: Record<number, number>;
-  downloads: number;
 }
 export const days = 86400000;
 const names = [
@@ -86,6 +78,7 @@ export class DemoService {
   }));
   invitations: { email: string; role: string }[] = [];
   visits: Visit[] = [];
+  downloads: { doc: string; link: string; time: number }[] = [];
   constructor(seed = true) {
     if (!seed) {
       this.folders = [];
@@ -244,59 +237,13 @@ export class DemoService {
     return v;
   }
   report(range: number, doc?: string, link?: string) {
-    const midnight = new Date();
-    midnight.setHours(0, 0, 0, 0);
-    const start = midnight.getTime() - (range - 1) * days;
-    const visits = this.visits
-      .filter(
-        (v) =>
-          v.time >= start &&
-          (!doc || v.doc === doc) &&
-          (!link || v.link === link),
-      )
-      .sort((a, b) => b.time - a.time);
-    const series = Array.from({ length: range }, (_, i) => ({
-      label: new Date(start + i * days).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      }),
-      views: 0,
-      sessions: 0,
-    }));
-    let seconds = 0,
-      observed = 0,
-      views = 0;
-    const counts = new Map<string, number>();
-    const pageTime = Array<number>(
-      doc ? (this.docs.find((d) => d.id === doc)?.pages ?? 3) : 3,
-    ).fill(0);
-    let possiblePages = 0;
-    for (const v of visits) {
-      const pages = Object.entries(v.pages);
-      possiblePages += this.docs.find((d) => d.id === v.doc)?.pages ?? 3;
-      observed += pages.length;
-      views += pages.length;
-      for (const [p, t] of pages) {
-        seconds += t;
-        pageTime[+p - 1] = (pageTime[+p - 1] ?? 0) + t;
-      }
-      const bucket = series[Math.floor((v.time - start) / days)];
-      if (bucket) {
-        bucket.sessions++;
-        bucket.views += pages.length;
-      }
-      counts.set(v.doc, (counts.get(v.doc) || 0) + pages.length);
-    }
-    return {
-      visits,
-      series,
-      views,
-      pageTime,
-      average: Math.round(seconds / (visits.length || 1)),
-      completion: Math.round((100 * observed) / (possiblePages || 1)),
-      ranked: this.docs
-        .map((doc) => ({ doc, views: counts.get(doc.id) || 0 }))
-        .sort((a, b) => b.views - a.views),
-    };
+    return engagementReport(
+      this.docs,
+      this.visits,
+      this.downloads,
+      range,
+      doc,
+      link,
+    );
   }
 }

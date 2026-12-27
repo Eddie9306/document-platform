@@ -16,7 +16,22 @@ export class WorkspaceSnapshotInterceptor implements NestInterceptor {
   constructor(private readonly snapshots: WorkspaceSnapshotService) {}
   async intercept(ctx: ExecutionContext, next: CallHandler) {
     const request = ctx.switchToHttp().getRequest<WorkspacePageRequest>();
-    request.store = await this.snapshots.load(request.access.workspace.id);
+    const path = request.path
+      .slice(("/app/" + request.access.workspace.id).length)
+      .replace(/\/$/, "");
+    const includeHistory =
+      request.method === "GET" &&
+      (path === "" ||
+        path === "/links" ||
+        path.includes("/analytics") ||
+        /^\/documents\/[^/]+(?:\/(links|activity))?$/.test(path));
+    request.store = await this.snapshots.load(
+      request.access.workspace.id,
+      includeHistory,
+      request.path.includes("/analytics/sessions/")
+        ? String(request.params.id)
+        : undefined,
+    );
     return next.handle();
   }
 }

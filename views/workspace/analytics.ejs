@@ -12,6 +12,7 @@
     for (const [label, val] of [
         ['Page views', report.views.toLocaleString()],
         ['Viewing sessions', report.visits.length],
+        ['Downloads initiated', report.downloads],
         ['Avg. active time', report.average + 's'],
         ['Avg. completion', report.completion + '%']
       ]) {
@@ -32,7 +33,7 @@
     </div>
     <% for (const [i, n] of report.pageTime.entries()) { %>
       <div class="barrow"><b>Page <%= i + 1 %></b>
-        <progress value="<%= n %>" max="<%= Math.max(...report.pageTime, 1) %>"></progress><small><%= Math.round(n / 60) %> min</small>
+        <progress value="<%= n %>" max="<%= Math.max(...report.pageTime, 1) %>"></progress><small><%= n < 60 ? Math.round(n) + "s" : Math.round(n / 60) + " min" %></small>
       </div>
     <% } %>
   </section>
