@@ -18,10 +18,10 @@
 <% if (path.endsWith('/members')) { %>
   <section class="panel formpanel">
     <h2>Workspace members</h2>
-    <% for (const m of s.members) { %>
+    <% for (const m of members) { %>
       <div class="datarow"><span><b><%= m.name %></b><small><%= m.email %></small></span>
-        <% if (m.id === 'owner') { %>
-          <span>Owner</span>
+        <% if (m.role === 'Owner' || access.role !== 'Owner') { %>
+          <span><%= m.role %></span>
         <% } else { %>
           <form hx-patch="<%= base %>/members/<%= m.id %>">
             <select name="role" aria-label="Member role">
@@ -84,7 +84,7 @@
         <input
           required
           name="name"
-          value="<%= s.profile.name %>"
+          value="<%= access.user.name %>"
         >
       </label>
       <label>Email address
@@ -92,9 +92,10 @@
           required
           type="email"
           name="email"
-          value="<%= s.profile.email %>"
+          value="<%= access.user.email %>"
         >
       </label>
+      <label>Current password (for email changes)<input name="currentPassword" type="password" autocomplete="current-password" maxlength="128"></label>
       <button class="btn primary">Save profile</button>
     </form>
     <hr>
@@ -104,7 +105,7 @@
         <input
           required
           name="workspace"
-          value="<%= s.workspace %>"
+          value="<%= access.workspace.name %>"
         >
       </label>
       <button class="btn">Save workspace</button>

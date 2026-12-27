@@ -60,8 +60,6 @@ export function field(value: unknown, label: string, max = 100) {
 }
 @Injectable()
 export class DemoService {
-  workspace = "Fieldwork Studio";
-  profile = { name: "Alex Morgan", email: "alex@fieldwork.example" };
   plan = "Pro";
   folders = [
     { id: "proposals", name: "Proposals", parent: "" },
@@ -87,23 +85,16 @@ export class DemoService {
     revoked: i === 11,
     revision: 0,
   }));
-  members = [
-    {
-      id: "owner",
-      name: "Alex Morgan",
-      email: this.profile.email,
-      role: "Owner",
-    },
-    {
-      id: "member",
-      name: "Sam Rivera",
-      email: "sam@fieldwork.example",
-      role: "Member",
-    },
-  ];
   invitations: { email: string; role: string }[] = [];
   visits: Visit[] = [];
-  constructor() {
+  constructor(seed = true) {
+    if (!seed) {
+      this.folders = [];
+      this.docs = [];
+      this.links = [];
+      this.plan = "Free";
+      return;
+    }
     for (let day = 0; day < 88; day++) {
       const count = Math.round(
         8 +

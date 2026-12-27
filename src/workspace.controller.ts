@@ -3,6 +3,9 @@ import {
   Body,
   Controller,
   Delete,
+  Inject,
+  UseGuards,
+  UseFilters,
   Get,
   NotFoundException,
   Param,
@@ -13,20 +16,44 @@ import {
 } from "@nestjs/common";
 import { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
-import { DemoService, field } from "./demo.service";
+import { field } from "./demo.service";
 
+import { REQUEST } from "@nestjs/core";
+import {
+  SignInRequired,
+  WorkspaceGuard,
+  WorkspaceRequest,
+} from "./identity/workspace.guard";
+import { WorkspaceDemos } from "./workspace-demos.service";
+import { IdentityService } from "./identity/identity.service";
+
+@UseFilters(SignInRequired)
+@UseGuards(WorkspaceGuard)
 @Controller("app/:workspace")
 export class WorkspaceController {
-  constructor(private readonly store: DemoService) {}
+  constructor(
+    @Inject(REQUEST) private readonly req: WorkspaceRequest,
+    private readonly demos: WorkspaceDemos,
+    private readonly identity: IdentityService,
+  ) {}
+  private get access() {
+    return this.req.access;
+  }
+  private get base() {
+    return "/app/" + this.access.workspace.id;
+  }
+  private get store() {
+    return this.demos.forWorkspace(this.access.workspace.id);
+  }
 
   private context(r: Request) {
-    if (r.params.workspace !== "fieldwork") throw new NotFoundException();
     const range = [7, 30, 90].includes(Number(r.query.range))
       ? Number(r.query.range)
       : 30;
     return {
       s: this.store,
-      base: "/app/fieldwork",
+      base: this.base,
+      access: this.access,
       range,
       path: r.path,
       q: r.query,
@@ -54,7 +81,7 @@ export class WorkspaceController {
   private done(res: Response, path: string, message: string) {
     res.set(
       "HX-Redirect",
-      "/app/fieldwork" + path + "?notice=" + encodeURIComponent(message),
+      this.base + path + "?notice=" + encodeURIComponent(message),
     );
     return res.status(200).send("");
   }
@@ -284,41 +311,37 @@ export class WorkspaceController {
   }
 
   @Get(["settings", "settings/members", "settings/billing"])
-  settings(@Req() r: Request, @Res() res: Response) {
-    return this.page(r, res, "Settings", "settings");
+  async settings(@Req() r: Request, @Res() res: Response) {
+    return this.page(r, res, "Settings", "settings", {
+      members: r.path.endsWith("/members")
+        ? await this.identity.members(this.access.workspace.id)
+        : [],
+    });
   }
 
   @Patch("settings")
-  update(
+  async update(
     @Req() r: Request,
     @Res() res: Response,
     @Body() b: Record<string, string>,
   ) {
     this.context(r);
-    if (b.workspace)
-      this.store.workspace = field(b.workspace, "workspace name");
-    else {
-      const name = field(b.name, "name"),
-        email = field(b.email, "email");
-      if (!/^\S+@\S+\.\S+$/.test(email))
-        throw new BadRequestException("Enter a valid email.");
-      this.store.profile = { name, email };
-      Object.assign(this.store.members[0], { name, email });
-    }
+    await this.identity.settings(this.access, b);
     return this.done(res, "/settings", "Changes saved");
   }
 
   @Post("invitations")
-  invite(
+  async invite(
     @Req() r: Request,
     @Res() res: Response,
     @Body("email") email: string,
   ) {
     this.context(r);
+    this.identity.manage(this.access);
     if (
       !/^\S+@\S+\.\S+$/.test(email) ||
       this.store.invitations
-        .concat(this.store.members)
+        .concat(await this.identity.members(this.access.workspace.id))
         .some((m) => m.email === email)
     )
       throw new BadRequestException("Enter a new email address.");
@@ -327,37 +350,33 @@ export class WorkspaceController {
   }
 
   @Patch("members/:id")
-  role(
+  async role(
     @Req() r: Request,
     @Res() res: Response,
     @Param("id") id: string,
     @Body("role") role: string,
   ) {
     this.context(r);
-    const member = this.store.members.find(
-      (m) => m.id === id && id !== "owner",
-    );
-    if (!member || !["Admin", "Member"].includes(role))
-      throw new BadRequestException();
-    member.role = role;
+    if (!role) throw new BadRequestException("Choose a valid role.");
+    await this.identity.changeMember(this.access, id, role);
     return this.done(res, "/settings/members", "Role updated");
   }
 
   @Delete("members/:id")
-  removeMember(
+  async removeMember(
     @Req() r: Request,
     @Res() res: Response,
     @Param("id") id: string,
   ) {
     this.context(r);
-    if (id === "owner") throw new BadRequestException();
-    this.store.members = this.store.members.filter((m) => m.id !== id);
+    await this.identity.changeMember(this.access, id);
     return this.done(res, "/settings/members", "Member removed");
   }
 
   @Post(["settings/billing/checkout", "settings/billing/portal"])
   plan(@Req() r: Request, @Res() res: Response, @Body("plan") plan: string) {
     this.context(r);
+    this.identity.manage(this.access);
     if (!["Free", "Pro", "Business"].includes(plan))
       throw new BadRequestException();
     this.store.plan = plan;

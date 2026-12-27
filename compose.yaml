@@ -1,6 +1,9 @@
 services:
   app:
     build: .
+    environment:
+      DATABASE_URL: postgresql://folio:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/folio
+      COOKIE_SECURE: "false"
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     depends_on:

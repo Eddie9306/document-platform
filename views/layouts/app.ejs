@@ -15,11 +15,11 @@
       href: base
     }) %>
     <details class="workspace">
-      <summary><span class="workspace-logo">F</span><strong><%= s.workspace %></strong>
+      <summary><span class="workspace-logo"><%= access.workspace.name.charAt(0) %></span><strong><%= access.workspace.name %></strong>
         <%- include('../components/icon', { name: 'chevrons-up-down' }) %>
       </summary>
       <div class="dropdown">
-        <a href="<%= base %>"><%= s.workspace %> ✓</a>
+        <a href="<%= base %>"><%= access.workspace.name %> ✓</a>
         <a href="<%= base %>/settings">Workspace settings</a>
       </div>
     </details>
@@ -46,15 +46,15 @@
         </a>
       <% } %>
     </nav>
-    <div class="account"><small><i class="dot"></i>Demo workspace</small>
+    <div class="account"><small><i class="dot"></i>Personal workspace</small>
       <details>
-        <summary><span class="avatar"><%= s.profile.name.split(' ').map(n => n[0]).slice(0, 2).join('') %></span><span><b><%= s.profile.name %></b><small>Workspace owner</small></span>
+        <summary><span class="avatar"><%= access.user.name.split(' ').map(n => n[0]).slice(0, 2).join('') %></span><span><b><%= access.user.name %></b><small>Workspace <%= access.role.toLowerCase() %></small></span>
           <%- include('../components/icon', { name: 'chevrons-up-down' }) %>
         </summary>
         <div class="dropdown up">
           <a href="<%= base %>/settings">Personal profile</a>
           <form method="post" action="/logout">
-            <button>Leave demo</button>
+            <button>Log out</button>
           </form>
         </div>
       </details>

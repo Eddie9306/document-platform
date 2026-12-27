@@ -1,8 +1,10 @@
 FROM node:26.15.1-bookworm-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 FROM base AS build
 COPY package.json package-lock.json ./
+COPY prisma ./prisma
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json tailwind.config.js eslint.config.mjs compose.yaml README.md AGENTS.md ./
 COPY docs ./docs
@@ -20,7 +22,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/views ./views
 COPY --from=build /app/public ./public
+COPY --from=build /app/prisma ./prisma
 COPY samples ./samples
 USER node
 EXPOSE 3000
-CMD ["node", "dist/main.js"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/main.js"]

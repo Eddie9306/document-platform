@@ -54,7 +54,7 @@ Relationships: User N:M Workspace through Membership. Workspace 1:N Folder, Docu
 ## 5. User experience and screens
 Three active prototype layouts: auth, private app, public viewer. Sidebar: Overview, Documents, Links, Analytics, Settings.
 
-- Public marketing and pricing pages are deferred. The root URL opens the demo workspace.
+- Public marketing and pricing pages are deferred. The root URL resolves the signed-in account’s workspace or redirects to login.
 - Auth: Login, Register, Forgot Password, Reset Password, Verify Email.
 - Overview: document/view/active-link counts, graph, recent activity, popular documents.
 - Documents: folder navigation/breadcrumbs, table, search, filters, pagination, upload, new folder, rename/move/delete.
@@ -72,7 +72,7 @@ Design: original professional minimal B2B application, Inter, neutral colors, on
 Private prefix P = /app/:workspaceId. All authenticated routes enforce membership/role. Page = full EJS, Partial = HTML for HTMX, JSON for programmatic client.
 
 Public/auth:
-GET / (redirect to demo workspace)
+GET / (redirect to authorized workspace or login)
 GET /login, /register, /forgot-password, /reset-password, /verify-email (pages or redirect)
 POST /login, /register, /logout, /forgot-password, /reset-password (redirect or validation partial)
 GET /app (redirect to authorized workspace)
@@ -149,7 +149,7 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 ## 9. Implementation sequence and initial task
 0. Install optional OpenAI frontend-skill in Codex if available; Figma MCP optional. Neither is a dependency of the product.
 1. Prototype: design system, original visual design, actual EJS pages/layouts/partials, sample data, HTMX and Alpine interactions. Build and run locally, inspect desktop/mobile. No real auth/storage/database/billing yet. Simulate the end-to-end journey: upload -> share -> visitor access -> analytics.
-2. Identity/workspace membership, tenant-scoped authorization, DB schema/tests.
+2. Implemented vertical slice: registration, login/logout, PostgreSQL sessions, workspace membership and authorization via Prisma. Email verification and password recovery follow this slice.
 3. Document upload/validation, folders, private storage.
 4. Share links and viewer/session access.
 5. Analytics ingestion, aggregations, notifications.
@@ -158,4 +158,4 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 Acceptance of first prototype: navigable links, correct private/public layouts, list/detail/tabs, working mock upload and share modal, viewer access and page interactions, illustrative analytics, empty/loading/error states, responsive design. Clearly label mock functionality and don't persist secrets. Use actual target stack from the start, not React prototypes.
 
 ## 10. Unresolved decisions
-Product name/domain, visual brand, billing/payment provider and availability for Colombian business, initial pricing/limits, actual ICP and demand validation, storage and retention policies, email verification strategy for viewers, production session store, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. No application code has been implemented as part of this handoff.
+Product name/domain, visual brand, billing/payment provider and availability for Colombian business, initial pricing/limits, actual ICP and demand validation, storage and retention policies, email verification strategy for viewers, production session store, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. The prototype and first persistent identity slice are implemented.

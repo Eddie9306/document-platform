@@ -12,25 +12,28 @@ import {
 import { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { DemoService, Share } from "./demo.service";
+import { Share } from "./demo.service";
+
+import { WorkspaceDemos } from "./workspace-demos.service";
 
 @Controller()
 export class PublicController {
-  constructor(private readonly store: DemoService) {}
+  constructor(private readonly demos: WorkspaceDemos) {}
 
   private grants = new Map<
     string,
     { link: string; revision: number; email: string; visit: string }
   >();
   private active(token: string) {
-    const l = this.store.links.find(
+    const store = this.demos.forToken(token);
+    const l = store.links.find(
       (x) =>
         x.token === token &&
-        this.store.state(x) === "Active" &&
-        this.store.docs.some((d) => d.id === x.doc),
+        store.state(x) === "Active" &&
+        store.docs.some((d) => d.id === x.doc),
     );
     if (!l) throw new NotFoundException();
-    return l;
+    return { link: l, store };
   }
 
   private grant(r: Request, l: Share) {
@@ -57,43 +60,15 @@ export class PublicController {
     });
   }
 
-  @Get(["", "app"])
-  app(@Res() res: Response) {
-    return res.redirect("/app/fieldwork");
-  }
-
-  @Get([
-    "login",
-    "register",
-    "forgot-password",
-    "reset-password",
-    "verify-email",
-  ])
-  auth(@Req() r: Request, @Res() res: Response) {
-    return res.render("layouts/auth", { mode: r.path.slice(1) });
-  }
-
-  @Post(["login", "register", "forgot-password", "reset-password", "logout"])
-  submit(@Req() r: Request, @Res() res: Response) {
-    const dest: Record<string, string> = {
-      "/logout": "/login",
-      "/login": "/app",
-      "/register": "/verify-email",
-      "/forgot-password": "/reset-password",
-      "/reset-password": "/login",
-    };
-    return res.redirect(303, dest[r.path]);
-  }
-
   @Get("view/:token")
   viewer(
     @Req() r: Request,
     @Res() res: Response,
     @Param("token") token: string,
   ) {
-    let l: Share;
+    let resolved: ReturnType<PublicController["active"]>;
     try {
-      l = this.active(token);
+      resolved = this.active(token);
     } catch {
       return res.status(410).render("layouts/viewer", {
         mode: "unavailable",
@@ -102,12 +77,13 @@ export class PublicController {
         error: "",
       });
     }
+    const { link: l, store } = resolved;
     const g = this.grant(r, l);
     const gated = (l.secret || l.email) && !g;
     if (!g && !gated) this.issue(res, l);
     return res.render("layouts/viewer", {
       mode: gated ? "access" : "viewer",
-      doc: this.store.doc(l.doc),
+      doc: store.doc(l.doc),
       link: l,
       error: "",
     });
@@ -119,14 +95,14 @@ export class PublicController {
     @Param("token") token: string,
     @Body() b: Record<string, string>,
   ) {
-    const l = this.active(token);
+    const { link: l, store } = this.active(token);
     if (
       (l.email && !/^\S+@\S+\.\S+$/.test(b.email || "")) ||
-      !this.store.matches(l, b.password)
+      !store.matches(l, b.password)
     )
       return res.status(403).render("layouts/viewer", {
         mode: "access",
-        doc: this.store.doc(l.doc),
+        doc: store.doc(l.doc),
         link: l,
         error: "Check the requested access details.",
       });
@@ -140,24 +116,24 @@ export class PublicController {
     @Res() res: Response,
     @Param("token") token: string,
   ) {
-    const l = this.active(token);
+    const { link: l, store } = this.active(token);
     const g = this.grant(r, l);
     if (!g) throw new ForbiddenException();
     if (r.path.endsWith("/download")) {
       if (!l.download) throw new ForbiddenException();
-      const v = this.store.visits.find((v) => v.id === g.visit);
+      const v = store.visits.find((v) => v.id === g.visit);
       if (v) v.downloads++;
-      res.attachment(this.store.doc(l.doc).name + ".pdf");
+      res.attachment(store.doc(l.doc).name + ".pdf");
     }
     return res.sendFile(join(process.cwd(), "samples/proposal.pdf"));
   }
 
   @Post("view/:token/sessions")
   session(@Req() r: Request, @Param("token") token: string) {
-    const l = this.active(token);
+    const { link: l, store } = this.active(token);
     const g = this.grant(r, l);
     if (!g) throw new ForbiddenException();
-    const v = this.store.visit(l, g.email);
+    const v = store.visit(l, g.email);
     g.visit = v.id;
     return { id: v.id };
   }
@@ -168,11 +144,11 @@ export class PublicController {
     @Param("token") token: string,
     @Body() b: { id: string; page: number; seconds: number },
   ) {
-    const l = this.active(token),
+    const { link: l, store } = this.active(token),
       g = this.grant(r, l);
     const v =
       g?.visit === b.id &&
-      this.store.visits.find((x) => x.id === b.id && x.link === l.id);
+      store.visits.find((x) => x.id === b.id && x.link === l.id);
     if (!v || ![1, 2, 3].includes(b.page) || !Number.isFinite(b.seconds))
       throw new ForbiddenException();
     v.pages[b.page] =
