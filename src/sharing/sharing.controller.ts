@@ -1,7 +1,7 @@
 import {
-  Controller,
   BadRequestException,
   Body,
+  Controller,
   Get,
   Param,
   Patch,
@@ -10,8 +10,8 @@ import {
   Res,
 } from "@nestjs/common";
 import { Request, Response } from "express";
-import { WorkspaceViewService } from "../workspace/workspace-view.service";
 import { WorkspacePage } from "../workspace/workspace-page.decorator";
+import { WorkspaceViewService } from "../workspace/workspace-view.service";
 import { SharingService } from "./sharing.service";
 
 @WorkspacePage()
@@ -36,7 +36,7 @@ export class SharingController {
     const doc = this.view.store.doc(id);
     if (doc.status !== "READY")
       throw new BadRequestException("Wait for the preview before sharing.");
-    await this.sharing.create(this.view.access.workspace.id, doc.id, b);
+    await this.sharing.create(this.view.access, doc.id, b);
     return this.view.done(res, "/documents/" + id, "Share link created");
   }
 
@@ -46,20 +46,13 @@ export class SharingController {
     @Param("id") id: string,
     @Body() b: Record<string, string>,
   ) {
-    await this.sharing.update(
-      this.view.access.workspace.id,
-      this.view.store.link(id).id,
-      b,
-    );
+    await this.sharing.update(this.view.access, this.view.store.link(id).id, b);
     return this.view.done(res, "/links", "Link updated");
   }
 
   @Post("links/:id/revoke")
   async revoke(@Res() res: Response, @Param("id") id: string) {
-    await this.sharing.revoke(
-      this.view.access.workspace.id,
-      this.view.store.link(id).id,
-    );
+    await this.sharing.revoke(this.view.access, this.view.store.link(id).id);
     return this.view.done(res, "/links", "Link revoked");
   }
 

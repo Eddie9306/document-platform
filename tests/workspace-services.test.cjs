@@ -86,3 +86,29 @@ test("application shutdown disconnects Prisma", async (t) => {
   });
   assert.equal(disconnect.mock.callCount(), 1);
 });
+
+test("audit history pages are restricted to the workspace and keep a stable cursor", async () => {
+  const {
+    WorkspaceAuditService,
+  } = require("../dist/workspace/workspace-audit.service");
+  const rows = Array.from({ length: 26 }, (_, i) => ({ id: BigInt(99 - i) }));
+  const service = new WorkspaceAuditService({
+    auditEvent: {
+      findMany: async (query) => {
+        assert.deepEqual(query.where, {
+          workspaceId: "studio",
+          id: { lt: 100n },
+        });
+        assert.deepEqual(query.orderBy, { id: "desc" });
+        assert.equal(query.take, 26);
+        return rows;
+      },
+    },
+  });
+  const page = await service.list(
+    { workspace: { id: "studio" }, role: "Admin" },
+    "100",
+  );
+  assert.equal(page.older, "75");
+  assert.deepEqual(page.events, rows.slice(0, 25));
+});

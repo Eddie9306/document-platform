@@ -558,6 +558,18 @@ test("workspace identity, private document uploads and Office previews", async (
     where: { token: tokenPath.split("/").at(-1) },
   });
   const editPath = "/links/" + shared.id;
+  const auditWhere = { workspaceId, targetId: shared.id };
+  const createdEvent = await db.auditEvent.findFirstOrThrow({
+    where: auditWhere,
+  });
+  assert.equal(createdEvent.action, "SHARE_LINK_CREATED");
+  assert.equal(createdEvent.actorId, (await account()).id);
+  assert.equal(
+    (await request(alice.workspace + "/settings/audit", { cookie: bob.cookie }))
+      .status,
+    404,
+  );
+  assert.equal((await own("/settings/audit?before=invalid")).status, 400);
   for (const path of [
     "/modals/upload",
     "/modals/folder",
@@ -601,7 +613,24 @@ test("workspace identity, private document uploads and Office previews", async (
     (await changeLink({ ...restricted, allowedEmails: "" })).status,
     400,
   );
+  assert.equal(await db.auditEvent.count({ where: auditWhere }), 1);
   assert.equal((await changeLink(restricted)).status, 200);
+  const updatedEvent = await db.auditEvent.findFirstOrThrow({
+    where: { ...auditWhere, action: "SHARE_LINK_UPDATED" },
+  });
+  assert.ok(updatedEvent.changedFields.includes("Authorized recipients"));
+  assert.ok(updatedEvent.changedFields.includes("Passphrase"));
+  const auditPage = await (await own("/settings/audit")).text();
+  assert.match(auditPage, /Link updated/);
+  for (const secret of [shared.token, restricted.password, "ana@example.test"])
+    assert.ok(!auditPage.includes(secret));
+  assert.ok(
+    !(
+      await (
+        await request(bob.workspace + "/settings/audit", { cookie: bob.cookie })
+      ).text()
+    ).includes(shared.id),
+  );
   const publicPage = await request(tokenPath);
   assert.equal(publicPage.headers.get("set-cookie"), null);
   assert.ok(!(await publicPage.text()).includes("ana@example.test"));
@@ -873,6 +902,11 @@ test("workspace identity, private document uploads and Office previews", async (
     accepted.find((r) => r.status === 303).headers.get("location"),
     alice.workspace,
   );
+  assert.equal(
+    (await request(alice.workspace + "/settings/audit", { cookie: bob.cookie }))
+      .status,
+    403,
+  );
   assert.equal((await issue()).status, 409);
   assert.equal(
     (
@@ -952,6 +986,16 @@ test("workspace identity, private document uploads and Office previews", async (
     (await own(editPath + "/revoke", { method: "POST" })).status,
     200,
   );
+  assert.equal(
+    (await own(editPath + "/revoke", { method: "POST" })).status,
+    200,
+  );
+  assert.equal(
+    await db.auditEvent.count({
+      where: { ...auditWhere, action: "SHARE_LINK_REVOKED" },
+    }),
+    1,
+  );
   assert.equal((await request(tokenPath)).status, 410);
   assert.equal((await heartbeat()).status, 404);
 
@@ -996,6 +1040,9 @@ test("workspace identity, private document uploads and Office previews", async (
     (await request(doc, { method: "DELETE", cookie: alice.cookie })).status,
     200,
   );
+  const retainedAudit = await (await own("/settings/audit")).text();
+  assert.match(retainedAudit, /Deleted document/);
+  assert.ok(retainedAudit.includes(shared.id));
   assert.equal(
     (await request(otherPath + "/download", { cookie: otherCookie })).status,
     404,

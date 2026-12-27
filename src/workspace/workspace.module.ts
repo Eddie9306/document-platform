@@ -5,9 +5,10 @@ import { InvitationsController } from "./invitations.controller";
 import { InvitationsService } from "./invitations.service";
 import { EmailModule } from "../infrastructure/email/email.module";
 import { PrismaModule } from "../infrastructure/database/prisma.module";
+import { WorkspaceAuditService } from "./workspace-audit.service";
 @Module({
   imports: [WorkspaceViewModule, EmailModule, PrismaModule],
   controllers: [WorkspaceController, InvitationsController],
-  providers: [InvitationsService],
+  providers: [InvitationsService, WorkspaceAuditService],
 })
 export class WorkspaceModule {}

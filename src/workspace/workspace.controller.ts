@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Req,
+  Query,
   Res,
 } from "@nestjs/common";
 import { Request, Response } from "express";
@@ -17,6 +18,8 @@ import { IdentityService } from "../identity/identity.service";
 
 import { InvitationsService } from "./invitations.service";
 
+import { WorkspaceAuditService } from "./workspace-audit.service";
+
 @WorkspacePage()
 @Controller("app/:workspace")
 export class WorkspaceController {
@@ -24,6 +27,7 @@ export class WorkspaceController {
     private readonly view: WorkspaceViewService,
     private readonly identity: IdentityService,
     private readonly invitations: InvitationsService,
+    private readonly audit: WorkspaceAuditService,
   ) {}
   @Get()
   overview(@Res() res: Response) {
@@ -41,6 +45,16 @@ export class WorkspaceController {
         ? await this.identity.members(this.view.access.workspace.id)
         : [],
     });
+  }
+
+  @Get("settings/audit")
+  async auditLog(@Query("before") before: unknown, @Res() res: Response) {
+    return this.view.page(
+      res,
+      "Audit log",
+      "settings",
+      await this.audit.list(this.view.access, before),
+    );
   }
 
   @Patch("settings")

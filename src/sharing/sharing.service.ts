@@ -11,6 +11,8 @@ import { hashPassword } from "../identity/password";
 import { field } from "../shared/field";
 import { linkView } from "./share-link-view";
 
+import type { WorkspaceAccess } from "../identity/identity.service";
+
 export const sampleToken = "northline-preview";
 function expiration(input: unknown) {
   if (typeof input !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input))
@@ -90,47 +92,118 @@ export class SharingService {
     };
   }
   async create(
-    workspaceId: string,
+    access: WorkspaceAccess,
     documentId: string,
     body: Record<string, string>,
   ) {
-    const doc = await this.db.document.findFirst({
-      where: { id: documentId, workspaceId, status: "READY" },
-      select: { id: true },
-    });
-    if (!doc) throw new NotFoundException();
-    await this.db.shareLink.create({
-      data: {
-        documentId,
-        token: randomBytes(32).toString("hex"),
-        ...(await this.settings(body)),
-      },
+    const workspaceId = access.workspace.id;
+    const settings = await this.settings(body);
+    await this.db.$transaction(async (tx) => {
+      const doc = await tx.document.findFirst({
+        where: { id: documentId, workspaceId, status: "READY" },
+        select: { id: true },
+      });
+      if (!doc) throw new NotFoundException();
+      const link = await tx.shareLink.create({
+        data: {
+          documentId,
+          token: randomBytes(32).toString("hex"),
+          ...settings,
+        },
+        select: { id: true },
+      });
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          actorId: access.user.id,
+          action: "SHARE_LINK_CREATED",
+          targetId: link.id,
+          documentId,
+        },
+      });
     });
   }
-  async update(workspaceId: string, id: string, body: Record<string, string>) {
+
+  async update(
+    access: WorkspaceAccess,
+    id: string,
+    body: Record<string, string>,
+  ) {
+    const workspaceId = access.workspace.id;
     const where = { id, document: { workspaceId, status: "READY" as const } };
     const link = await this.db.shareLink.findFirst({ where });
     if (!link) throw new NotFoundException();
-    const saved = await this.db.shareLink.updateMany({
-      where: { ...where, revision: link.revision, revoked: false },
-      data: {
-        ...(await this.settings(
-          body,
-          link.passwordHash,
-          link.allowedEmails.length > 0,
-        )),
-        revision: { increment: 1 },
-      },
+    const settings = await this.settings(
+      body,
+      link.passwordHash,
+      link.allowedEmails.length > 0,
+    );
+    // Persist only the categories of edits. Recipient addresses and credentials stay out of audit history.
+    const changedFields: string[] = [];
+    if (settings.name !== link.name) changedFields.push("Link name");
+    if (
+      settings.requireEmail !== link.requireEmail ||
+      Boolean(settings.allowedEmails.length) !==
+        Boolean(link.allowedEmails.length)
+    )
+      changedFields.push("Recipient access");
+    if (
+      settings.allowedEmails.length !== link.allowedEmails.length ||
+      settings.allowedEmails.some(
+        (email) => !link.allowedEmails.includes(email),
+      )
+    )
+      changedFields.push("Authorized recipients");
+    if (settings.passwordHash !== link.passwordHash)
+      changedFields.push("Passphrase");
+    if (settings.expires?.getTime() !== link.expires?.getTime())
+      changedFields.push("Expiration");
+    if (settings.allowDownload !== link.allowDownload)
+      changedFields.push("Downloads");
+    await this.db.$transaction(async (tx) => {
+      const saved = await tx.shareLink.updateMany({
+        where: { ...where, revision: link.revision, revoked: false },
+        data: { ...settings, revision: { increment: 1 } },
+      });
+      if (!saved.count)
+        throw new ConflictException("This link has changed. Refresh the page.");
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          actorId: access.user.id,
+          action: "SHARE_LINK_UPDATED",
+          targetId: id,
+          documentId: link.documentId,
+          changedFields,
+        },
+      });
     });
-    if (!saved.count)
-      throw new ConflictException("This link has changed. Refresh the page.");
   }
-  async revoke(workspaceId: string, id: string) {
-    const changed = await this.db.shareLink.updateMany({
-      where: { id, document: { workspaceId } },
-      data: { revoked: true },
+
+  async revoke(access: WorkspaceAccess, id: string) {
+    const workspaceId = access.workspace.id;
+    const where = { id, document: { workspaceId } };
+    await this.db.$transaction(async (tx) => {
+      const link = await tx.shareLink.findFirst({
+        where,
+        select: { documentId: true },
+      });
+      if (!link) throw new NotFoundException();
+      const changed = await tx.shareLink.updateMany({
+        where: { ...where, revoked: false },
+        data: { revoked: true },
+      });
+      if (changed.count)
+        await tx.auditEvent.create({
+          data: {
+            workspaceId,
+            actorId: access.user.id,
+            action: "SHARE_LINK_REVOKED",
+            targetId: id,
+            documentId: link.documentId,
+          },
+        });
     });
-    if (!changed.count) throw new NotFoundException();
   }
   async active(token: string) {
     if (!/^[a-f0-9]{64}$/.test(token)) throw new NotFoundException();
