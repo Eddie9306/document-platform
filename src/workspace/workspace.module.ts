@@ -6,9 +6,14 @@ import { InvitationsService } from "./invitations.service";
 import { EmailModule } from "../infrastructure/email/email.module";
 import { PrismaModule } from "../infrastructure/database/prisma.module";
 import { WorkspaceAuditService } from "./workspace-audit.service";
+import { AccountSecurityController } from "./account-security.controller";
 @Module({
   imports: [WorkspaceViewModule, EmailModule, PrismaModule],
-  controllers: [WorkspaceController, InvitationsController],
+  controllers: [
+    AccountSecurityController,
+    WorkspaceController,
+    InvitationsController,
+  ],
   providers: [InvitationsService, WorkspaceAuditService],
 })
 export class WorkspaceModule {}

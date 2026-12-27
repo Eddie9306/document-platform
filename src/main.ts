@@ -43,7 +43,13 @@ async function bootstrap() {
     next();
   });
   app.use(
-    ["/login", "/register", "/forgot-password", "/reset-password"],
+    [
+      "/login",
+      "/register",
+      "/forgot-password",
+      "/reset-password",
+      "/app/:workspace/settings/security",
+    ],
     rateLimit({
       windowMs: 15 * 60 * 1000,
       limit: 30,

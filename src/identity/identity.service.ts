@@ -9,7 +9,7 @@ import {
 import { Prisma, Role } from "@prisma/client";
 import { hashPassword } from "./password";
 import { verify } from "@node-rs/argon2";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { Request } from "express";
 import { lockWorkspace } from "../billing/workspace-usage";
 import { field } from "../shared/field";
@@ -19,8 +19,8 @@ import type { LoginDto, RegisterDto } from "./dto/credentials.dto";
 
 import { EmailVerificationService } from "./email-verification.service";
 
-export const sessionCookie = "folio_session";
-export const lifetime = 7 * 86400000;
+import { credentials, cookieDigest } from "./session";
+import { MfaService } from "./mfa.service";
 
 const publicProfile = {
   id: true,
@@ -34,25 +34,6 @@ export function emailAddress(value: unknown) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new BadRequestException("Enter a valid email address.");
   return email;
-}
-function tokenDigest(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
-function credentials() {
-  const token = randomBytes(32).toString("hex");
-  return {
-    token,
-    data: {
-      digest: tokenDigest(token),
-      expiresAt: new Date(Date.now() + lifetime),
-    },
-  };
-}
-function cookieDigest(req: Request) {
-  const token = req.headers.cookie?.match(
-    /(?:^|;\s*)folio_session=([0-9a-f]{64})(?:;|$)/,
-  )?.[1];
-  return token ? tokenDigest(token) : null;
 }
 function emailConflict(error: unknown): never {
   if (
@@ -68,6 +49,7 @@ export class IdentityService {
   constructor(
     private readonly db: PrismaService,
     private readonly verification: EmailVerificationService,
+    private readonly mfa: MfaService,
   ) {}
   private readonly dummyHash = hashPassword(randomBytes(32));
   async register({ name, email, password }: RegisterDto) {
@@ -116,17 +98,21 @@ export class IdentityService {
       !user?.memberships.length
     )
       throw new UnauthorizedException("Email or password is incorrect.");
-    const session = credentials();
-    await this.db.$transaction(async (tx) => {
-      // Serialize session creation with password changes after verifying the hash.
-      const matching = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM "User" WHERE id = ${user.id}::uuid
-        AND "passwordHash" = ${user.passwordHash} FOR SHARE`;
+    return this.db.$transaction(async (tx) => {
+      const matching = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM "User" WHERE id=${user.id}::uuid AND "passwordHash"=${user.passwordHash} FOR UPDATE`;
       if (!matching.length)
         throw new UnauthorizedException("Email or password is incorrect.");
+      const challenge = await this.mfa.challenge(tx, user.id);
+      if (challenge) return { challenge };
+      const session = credentials();
       await tx.session.create({ data: { ...session.data, userId: user.id } });
+      return {
+        token: session.token,
+        workspace: user.memberships[0].workspaceId,
+      };
     });
-    return { token: session.token, workspace: user.memberships[0].workspaceId };
   }
   async user(req: Request) {
     const digest = cookieDigest(req);

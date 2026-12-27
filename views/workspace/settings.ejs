@@ -7,7 +7,7 @@
 <div class="tabs">
   <%
     for (const [label, url] of [
-        ['General', ''],
+        ['General', ''], ['Security','/security'],
         ['Members', '/members'],
         ['Billing', '/billing'], ['Audit log','/audit']
       ]) {
@@ -16,7 +16,36 @@
     <a class="<%= path === base + '/settings' + url ? 'selected' : '' %>" href="<%= base %>/settings<%= url %>"><%= label %></a>
   <% } %>
 </div>
-<% if (path.endsWith('/audit')) { %>
+<% if (path.endsWith('/security') || path.includes('/settings/security/')) { %>
+  <section class="panel formpanel">
+    <h2>Two-step verification</h2>
+    <% if (locals.mfaError) { %><p role="alert"><%= mfaError %></p><% } %>
+    <% if (locals.codes) { %>
+      <h3>Save your recovery codes</h3>
+      <p>Store these codes somewhere safe. Each works once. This is the only time they are shown.</p>
+      <ul><% for (const code of codes) { %><li><code><%= code %></code></li><% } %></ul>
+      <a class="btn" href="<%= base %>/settings/security">Done</a>
+    <% } else if (locals.confirmSetup) { %>
+      <% if (locals.setup) { %>
+        <p>Scan this QR code with your authenticator, or enter the setup key manually.</p>
+        <img src="<%= setup.qr %>" alt="Authenticator setup QR code" width="200" height="200">
+        <details><summary>Show setup key</summary><code><%= setup.secret %></code></details>
+      <% } %>
+      <form action="<%= base %>/settings/security/activate" method="post">
+        <label>Six-digit authenticator code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+        <button class="btn primary">Activate two-step verification</button>
+      </form>
+      <a class="textlink" href="<%= base %>/settings/security">Return to security settings</a>
+    <% } else { %>
+      <p><%= enabled ? 'Two-step verification is enabled for your account.' : 'Add an authenticator to protect your account across all workspaces.' %></p>
+      <form action="<%= base %>/settings/security/<%= enabled ? 'disable' : 'setup' %>" method="post">
+        <label>Current password<input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
+        <% if (enabled) { %><label>Authenticator or recovery code<input name="code" maxlength="20" autocomplete="one-time-code" required></label><% } %>
+        <button class="btn <%= enabled ? '' : 'primary' %>"><%= enabled ? 'Disable two-step verification' : 'Set up authenticator' %></button>
+      </form>
+    <% } %>
+  </section>
+<% } else if (path.endsWith('/audit')) { %>
   <section class="panel tablewrap">
     <div class="sectiontitle"><h2>Workspace access history</h2></div>
     <% if (!events.length) { %><p class="empty">No access changes on this page.</p><% } else { %>

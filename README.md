@@ -8,6 +8,7 @@ From the repository root, generate a PostgreSQL password once if you are startin
 
 ```sh
 test -f .env || (umask 077 && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env)
+grep -q '^MFA_ENCRYPTION_KEY=' .env || (umask 077 && printf 'MFA_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .env)
 docker compose up --build -d --wait
 ```
 
@@ -96,3 +97,11 @@ An upload reserves one document and its declared bytes under a PostgreSQL worksp
 Owners and admins can open **Settings → Audit log** on every plan. Each successful share link creation, edit or revocation records a UTC timestamp, the acting user ID and the internal document and link IDs in the same transaction as the change. Edits record which categories changed. The log uses current names for display and preserves target IDs after deletion. Recording starts with this migration. Historical changes are not reconstructed. The viewer analytics window does not limit audit history; a production retention policy remains pending.
 
 Team access events include invitation creation, cancellation, failed delivery and acceptance, member role changes and removal. Invitation events use a stable internal invitation ID. Changes to a member record use the internal user ID and show the previous and new role when applicable. Addresses and invitation credentials are excluded.
+
+### Account two-step verification
+
+On any plan, open **Settings → Security**, enter your current password and scan the QR code in a TOTP authenticator (or enter the setup key manually). Enter its six-digit code within ten minutes to activate MFA. Save the eight single-use recovery codes shown once. Enrollment and disabling MFA sign out other sessions. Enrolling binds the setup to the current session. A used authenticator code cannot be reused; wait for the next code before logging in again.
+
+For enrolled accounts the password opens a five-minute challenge. Enter an authenticator code or a saved recovery code to start the session. Five failed attempts exhaust the challenge window. MFA applies across the account’s workspaces; public document access uses the independent viewer flow. Password recovery invalidates open challenges and preserves MFA. To disable MFA, supply the current password and a fresh authenticator code or an unused recovery code.
+
+Provision a stable, random 32-byte key (64 hex characters) in `MFA_ENCRYPTION_KEY` for each deployment. Compose reads it from the ignored local `.env`. Back up the production key separately from PostgreSQL. Replacing it requires migrating existing encrypted seeds; generating a new key on restart would break enrolled authenticators. Keep the server clock synchronized. Account recovery without either the authenticator or a saved recovery code requires a separately defined support policy.

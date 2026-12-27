@@ -10,8 +10,10 @@ import {
   ValidationPipe,
 } from "@nestjs/common";
 import { Request, Response } from "express";
-import { IdentityService, lifetime, sessionCookie } from "./identity.service";
+import { IdentityService } from "./identity.service";
 
+import { lifetime, sessionCookie } from "./session";
+import { challengeLifetime, MfaService } from "./mfa.service";
 import { AuthFormFilter } from "./auth-form.filter";
 import { PasswordRecoveryService } from "./password-recovery.service";
 import {
@@ -34,6 +36,7 @@ export class IdentityController {
     private readonly identity: IdentityService,
     private readonly recovery: PasswordRecoveryService,
     private readonly verification: EmailVerificationService,
+    private readonly mfa: MfaService,
   ) {}
   @Get(["", "app"])
   async home(@Req() req: Request, @Res() res: Response) {
@@ -122,9 +125,45 @@ export class IdentityController {
     @Body("invitation") invitation: unknown,
     @Res() res: Response,
   ) {
-    return this.startSession(res, await this.identity.login(body), invitation);
+    const result = await this.identity.login(body);
+    if (result.challenge !== undefined) {
+      res.cookie("folio_mfa", result.challenge, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.COOKIE_SECURE !== "false",
+        maxAge: challengeLifetime,
+        path: "/login/mfa",
+      });
+      return res.status(200).render("layouts/auth", {
+        mode: "mfa",
+        invitationToken: invitation,
+        error: "",
+      });
+    }
+    return this.startSession(res, result, invitation);
   }
 
+  @Post("login/mfa")
+  async secondFactor(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Body("code") code: unknown,
+    @Body("invitation") invitation: unknown,
+  ) {
+    const pending = req.headers.cookie?.match(
+      /(?:^|;\s*)folio_mfa=([a-f0-9]{64})(?:;|$)/,
+    )?.[1];
+    const result = await this.mfa.finish(pending, code);
+    if (!result)
+      return res.status(401).render("layouts/auth", {
+        mode: "mfa",
+        invitationToken: invitation,
+        error:
+          "Check your code or start a new login if this challenge has expired.",
+      });
+    res.clearCookie("folio_mfa", { path: "/login/mfa" });
+    return this.startSession(res, result, invitation);
+  }
   @Post("register")
   @UseFilters(AuthFormFilter)
   async register(

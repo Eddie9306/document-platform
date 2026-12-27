@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  mfa                  AccountMfa?
   auditEvents          AuditEvent[]
   sentInvitations      Invitation[]
   documents            Document[]
@@ -104,6 +105,20 @@ model Invitation {
   inviter     User      @relation(fields: [invitedBy], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, email])
+}
+
+model AccountMfa {
+  userId             String    @id @db.Uuid
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  encryptedSeed      String
+  enabledAt          DateTime?
+  setupSession       String?   @db.Char(64)
+  setupExpiresAt     DateTime?
+  lastStep           Int?
+  recoveryDigests    String[]  @default([])
+  challengeDigest    String?   @unique @db.Char(64)
+  challengeExpiresAt DateTime?
+  failedAttempts     Int       @default(0)
 }
 
 model Session {

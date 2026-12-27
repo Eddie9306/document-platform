@@ -86,6 +86,16 @@ export class PasswordRecoveryService {
           verificationIssuedAt: null,
         },
       });
+      await tx.accountMfa.updateMany({
+        where: { userId: user.id },
+        data: {
+          challengeDigest: null,
+          challengeExpiresAt: null,
+          failedAttempts: 0,
+          setupSession: null,
+          setupExpiresAt: null,
+        },
+      });
       await tx.session.deleteMany({ where: { userId: user.id } });
       return true;
     });

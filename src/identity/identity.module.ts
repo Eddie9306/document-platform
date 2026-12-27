@@ -8,15 +8,17 @@ import { WorkspaceGuard } from "./workspace.guard";
 import { EmailModule } from "../infrastructure/email/email.module";
 import { EmailVerificationService } from "./email-verification.service";
 
+import { MfaService } from "./mfa.service";
 @Module({
   imports: [PrismaModule, EmailModule],
   controllers: [IdentityController],
   providers: [
+    MfaService,
     IdentityService,
     PasswordRecoveryService,
     WorkspaceGuard,
     EmailVerificationService,
   ],
-  exports: [IdentityService, WorkspaceGuard],
+  exports: [MfaService, IdentityService, WorkspaceGuard],
 })
 export class IdentityModule {}

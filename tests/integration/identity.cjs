@@ -15,6 +15,7 @@ test("workspace identity, private document uploads and Office previews", async (
   url.searchParams.set("schema", schema);
   const env = {
     ...process.env,
+    MFA_ENCRYPTION_KEY: require("node:crypto").randomBytes(32).toString("hex"),
     DATABASE_URL: url.href,
     S3_BUCKET: schema.replaceAll("_", "-"),
     S3_PUBLIC_ENDPOINT: process.env.S3_ENDPOINT,
@@ -1311,4 +1312,127 @@ test("workspace identity, private document uploads and Office previews", async (
     ).text(),
     /exceed the seat limit/,
   );
+
+  // Exercise enrollment, account-wide session invalidation and both second factors.
+  await stop();
+  await start();
+  const { generateSync } = require("otplib");
+  const security = next.workspace + "/settings/security";
+  const manageMfa = (action, body, cookie = next.cookie) =>
+    request(security + "/" + action, { method: "POST", cookie, body });
+  const pendingLogin = () => login(next.email, password);
+  const oldSession = (await pendingLogin()).headers
+    .get("set-cookie")
+    .split(";")[0];
+  assert.equal((await manageMfa("setup", { password: "wrong" })).status, 400);
+  const setup = await manageMfa("setup", { password });
+  assert.equal(setup.status, 200);
+  const setupPage = await setup.text();
+  assert.match(setupPage, /data:image\/png;base64,/);
+  const seed = setupPage.match(/<code>([A-Z2-7]+)<\/code>/)[1];
+  const enrollmentCode = generateSync({
+    secret: seed,
+    epoch: Math.floor(Date.now() / 1000) - 30,
+  });
+  assert.equal(
+    (await manageMfa("activate", { code: enrollmentCode }, oldSession)).status,
+    400,
+  );
+  const enrollment = await manageMfa("activate", { code: enrollmentCode });
+  assert.equal(enrollment.status, 200);
+  const codes = [
+    ...(await enrollment.text()).matchAll(/<code>([a-f0-9]{20})<\/code>/g),
+  ].map((m) => m[1]);
+  assert.equal(new Set(codes).size, 8);
+  const enrolled = await db.accountMfa.findFirstOrThrow({
+    where: { user: { email: next.email.toLowerCase() } },
+  });
+  assert.ok(!enrolled.encryptedSeed.includes(seed));
+  assert.ok(!enrolled.recoveryDigests.includes(codes[0]));
+  assert.equal(
+    (await request(next.workspace, { cookie: oldSession })).headers.get(
+      "location",
+    ),
+    "/login",
+  );
+  const challenge = async () => {
+    const response = await pendingLogin();
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /Verify and log in/);
+    const cookie = response.headers.get("set-cookie");
+    assert.ok(cookie.startsWith("folio_mfa="));
+    assert.ok(!cookie.includes("folio_session="));
+    return cookie.split(";")[0];
+  };
+  const finish = (cookie, code) =>
+    request("/login/mfa", { method: "POST", cookie, body: { code } });
+  const pendingCookie = await challenge();
+  assert.equal(
+    (await request(next.workspace, { cookie: pendingCookie })).headers.get(
+      "location",
+    ),
+    "/login",
+  );
+  const freshCode = generateSync({ secret: seed });
+  const attemptsMfa = await Promise.all([
+    finish(pendingCookie, freshCode),
+    finish(pendingCookie, freshCode),
+  ]);
+  assert.deepEqual(attemptsMfa.map((r) => r.status).sort(), [303, 401]);
+  const backupChallenge = await challenge();
+  assert.equal((await finish(backupChallenge, freshCode)).status, 401);
+  assert.equal((await finish(backupChallenge, codes[0])).status, 303);
+  const retryChallenge = await challenge();
+  assert.equal((await finish(retryChallenge, codes[0])).status, 401);
+  for (let i = 0; i < 4; i++)
+    assert.equal((await finish(retryChallenge, "invalid")).status, 401);
+  assert.equal((await pendingLogin()).status, 429);
+  await db.accountMfa.update({
+    where: { userId: enrolled.userId },
+    data: { challengeExpiresAt: new Date(0) },
+  });
+  assert.equal((await finish(retryChallenge, codes[1])).status, 401);
+  const beforeReset = await challenge();
+  await forgot(next.email);
+  for (
+    let i = 0;
+    i < 100 && messages.at(-1).subject !== "Reset your Folio password";
+    i++
+  )
+    await delay(25);
+  const resetUrl = new URL(messages.at(-1).text.split("\n").at(-1));
+  const replacementPassword = randomUUID();
+  assert.equal((await reset(resetUrl, replacementPassword)).status, 303);
+  assert.equal((await finish(beforeReset, codes[1])).status, 401);
+  const afterReset = await login(next.email, replacementPassword);
+  const recovered = await finish(
+    afterReset.headers.get("set-cookie").split(";")[0],
+    codes[1],
+  );
+  assert.equal(recovered.status, 303);
+  const recoverySession = recovered.headers
+    .getSetCookie()
+    .find((c) => c.startsWith("folio_session="))
+    .split(";")[0];
+  assert.equal(
+    (
+      await manageMfa(
+        "disable",
+        { password: replacementPassword, code: codes[1] },
+        recoverySession,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await manageMfa(
+        "disable",
+        { password: replacementPassword, code: codes[2] },
+        recoverySession,
+      )
+    ).status,
+    303,
+  );
+  assert.equal((await login(next.email, replacementPassword)).status, 303);
 });
