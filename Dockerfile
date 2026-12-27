@@ -18,6 +18,7 @@ RUN npm run lint && npm run build && npm test && npm prune --omit=dev --no-audit
 
 FROM base AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils libgsf-bin && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/views ./views

@@ -5,6 +5,7 @@ import {
   Delete,
   Inject,
   UseGuards,
+  UseInterceptors,
   UseFilters,
   Get,
   NotFoundException,
@@ -17,21 +18,24 @@ import {
 import { Request, Response } from "express";
 
 import { REQUEST } from "@nestjs/core";
+import { SignInRequired, WorkspaceGuard } from "./identity/workspace.guard";
+import { DocumentsService } from "./documents/documents.service";
 import {
-  SignInRequired,
-  WorkspaceGuard,
-  WorkspaceRequest,
-} from "./identity/workspace.guard";
-import { WorkspaceDemos } from "./workspace-demos.service";
+  WorkspaceDemos,
+  WorkspaceSnapshot,
+  DocumentRequest,
+} from "./workspace-demos.service";
 import { IdentityService } from "./identity/identity.service";
 
 @UseFilters(SignInRequired)
 @UseGuards(WorkspaceGuard)
+@UseInterceptors(WorkspaceSnapshot)
 @Controller("app/:workspace")
 export class WorkspaceController {
   constructor(
-    @Inject(REQUEST) private readonly req: WorkspaceRequest,
+    @Inject(REQUEST) private readonly req: DocumentRequest,
     private readonly demos: WorkspaceDemos,
+    private readonly files: DocumentsService,
     private readonly identity: IdentityService,
   ) {}
   private get access() {
@@ -41,7 +45,7 @@ export class WorkspaceController {
     return "/app/" + this.access.workspace.id;
   }
   private get store() {
-    return this.demos.forWorkspace(this.access.workspace.id);
+    return this.req.store;
   }
 
   private context(r: Request) {
@@ -195,60 +199,82 @@ export class WorkspaceController {
   }
 
   @Post("documents/uploads")
-  upload(
-    @Req() r: Request,
-    @Res() res: Response,
-    @Body() b: Record<string, string>,
-  ) {
-    this.context(r);
-    const d = this.store.saveDoc(null, b);
-    return this.done(res, "/documents/" + d.id, "Sample PDF added");
+  upload(@Body() body: { filename?: string; size?: number; folder?: string }) {
+    return this.files.begin(
+      this.access.workspace.id,
+      this.access.user.id,
+      body,
+    );
   }
-
   @Post("documents/:id/complete")
-  complete(@Req() r: Request, @Param("id") id: string) {
-    this.context(r);
-    return { id: this.store.doc(id).id, status: "ready" };
+  async complete(@Param("id") id: string, @Res() res: Response) {
+    await this.files.complete(
+      this.access.workspace.id,
+      id,
+      this.access.user.id,
+    );
+    return this.done(res, "/documents/" + id, "Upload received");
+  }
+  @Get("documents/:id/status")
+  previewStatus(@Param("id") id: string, @Res() res: Response) {
+    const doc = this.store.doc(id);
+    if (doc.status !== "PROCESSING") res.set("HX-Refresh", "true");
+    return res.status(204).end();
   }
 
+  @Get("documents/:id/content")
+  async content(@Param("id") id: string, @Res() res: Response) {
+    return res
+      .type("application/pdf")
+      .send(await this.files.content(this.access.workspace.id, id));
+  }
+  @Get("documents/:id/preview")
+  showPreview(@Param("id") id: string, @Res() res: Response) {
+    const doc = this.store.doc(id);
+    if (doc.status !== "READY") throw new NotFoundException();
+    return res.render("layouts/viewer", {
+      mode: "viewer",
+      doc,
+      link: null,
+      privateUrl: this.base + "/documents/" + id,
+    });
+  }
+  @Post("documents/:id/retry")
+  async retry(@Param("id") id: string, @Res() res: Response) {
+    await this.files.retry(this.access.workspace.id, id);
+    return this.done(res, "/documents/" + id, "Preview requested");
+  }
   @Patch("documents/:id")
-  editDoc(
-    @Req() r: Request,
+  async editDoc(
     @Res() res: Response,
     @Param("id") id: string,
-    @Body() b: Record<string, string>,
+    @Body() body: Record<string, string>,
   ) {
-    this.context(r);
-    this.store.saveDoc(id, b);
+    await this.files.edit(this.access.workspace.id, id, body);
     return this.done(res, "/documents/" + id, "Document updated");
   }
-
   @Delete("documents/:id")
-  deleteDoc(@Req() r: Request, @Res() res: Response, @Param("id") id: string) {
-    this.context(r);
-    this.store.deleteDoc(id);
+  async deleteDoc(@Res() res: Response, @Param("id") id: string) {
+    await this.files.remove(this.access.workspace.id, id);
     return this.done(res, "/documents", "Document deleted");
   }
-
   @Post("folders")
-  addFolder(@Res() res: Response, @Body() b: Record<string, string>) {
-    this.store.addFolder(b.name, b.parent);
+  async addFolder(@Res() res: Response, @Body() b: Record<string, string>) {
+    await this.files.addFolder(this.access.workspace.id, b.name, b.parent);
     return this.done(res, "/documents", "Folder created");
   }
-
   @Patch("folders/:id")
-  renameFolder(
+  async renameFolder(
     @Res() res: Response,
     @Param("id") id: string,
     @Body("name") name: string,
   ) {
-    this.store.renameFolder(id, name);
+    await this.files.renameFolder(this.access.workspace.id, id, name);
     return this.done(res, "/documents", "Folder renamed");
   }
-
   @Delete("folders/:id")
-  removeFolder(@Res() res: Response, @Param("id") id: string) {
-    this.store.removeFolder(id);
+  async removeFolder(@Res() res: Response, @Param("id") id: string) {
+    await this.files.removeFolder(this.access.workspace.id, id);
     return this.done(res, "/documents", "Folder removed");
   }
 
@@ -260,7 +286,10 @@ export class WorkspaceController {
     @Body() b: Record<string, string>,
   ) {
     this.context(r);
-    this.store.saveLink(this.store.doc(id), b);
+    const doc = this.store.doc(id);
+    if (doc.status !== "READY")
+      throw new BadRequestException("Wait for the preview before sharing.");
+    this.store.saveLink(doc, b);
     return this.done(res, "/documents/" + id, "Share link created");
   }
 
@@ -353,7 +382,7 @@ export class WorkspaceController {
     this.identity.manage(this.access);
     if (!["Free", "Pro", "Business"].includes(plan))
       throw new BadRequestException();
-    this.store.plan = plan;
+    this.demos.forWorkspace(this.access.workspace.id).plan = plan;
     return this.done(res, "/settings/billing", "Demo plan updated");
   }
 }

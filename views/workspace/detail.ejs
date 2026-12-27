@@ -2,20 +2,26 @@
 <div class="heading">
   <div>
     <h1><%= doc.name %></h1>
-    <p>PDF document · 3 pages · Added <%= new Date(doc.created).toLocaleDateString() %></p>
+    <p><%= doc.format.toUpperCase() %> · <%= doc.pages ? doc.pages + (doc.pages === 1 ? " page" : " pages") : doc.status.toLowerCase() %> · Added <%= new Date(doc.created).toLocaleDateString() %></p>
   </div>
-  <%- include('../components/action', {
+  <% if (doc.status === 'READY') { %><%- include('../components/action', {
     primary: true,
     url: base + '/modals/share?doc=' + doc.id,
     icon: 'link-2',
     label: 'Create share link'
-  }) %>
+  }) %><% } %>
 </div>
 <section class="preview">
-  <img src="/assets/northline.png" alt="First page of the sample Northline brand proposal">
   <div>
     <h2>Document preview</h2>
-    <p>Northline brand proposal · Sample PDF</p>
+    <% if (doc.status === 'READY') { %>
+      <a class="btn primary" href="<%= base %>/documents/<%= doc.id %>/preview">Open preview</a>
+    <% } else if (doc.status === 'PROCESSING') { %>
+      <p role="status" hx-get="<%= base %>/documents/<%= doc.id %>/status" hx-trigger="every 3s" hx-swap="none">Preparing your preview…</p>
+    <% } else { %>
+      <p role="alert"><%= doc.error %></p>
+      <button class="btn" hx-post="<%= base %>/documents/<%= doc.id %>/retry">Retry preview</button>
+    <% } %>
     <div class="actions">
       <% for (const kind of ['rename', 'move', 'delete']) { %>
         <button

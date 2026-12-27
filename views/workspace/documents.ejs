@@ -81,7 +81,7 @@
                   <%- include('../components/icon', { name: 'file-text' }) %>
                 </span><b><%= d.name %></b></a>
             </td>
-            <td>3</td>
+            <td><%= d.pages ?? d.status.toLowerCase() %></td>
             <td><%= new Date(d.created).toLocaleDateString('en-US', {
               month: 'short',
               day: 'numeric'
@@ -100,7 +100,7 @@
     <% if (!docs.length) { %>
       <div class="empty">
         <h3>No documents found</h3>
-        <p>Try another search or add a sample PDF.</p>
+        <p>Try another search or upload a document.</p>
       </div>
     <% } %>
   </div>

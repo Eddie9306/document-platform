@@ -95,3 +95,48 @@ document.addEventListener("click", async (event) => {
     }
   }
 });
+
+document.addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (!form.matches("form[data-upload-url]")) return;
+  event.preventDefault();
+  const file = form.elements.file.files[0];
+  const status = form.querySelector("[role=status]");
+  const button = form.querySelector("button[type=submit]");
+  if (!file || button.disabled) return;
+  button.disabled = true;
+  try {
+    status.textContent = "Preparing upload…";
+    const start = await fetch(form.dataset.uploadUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename: file.name,
+        size: file.size,
+        folder: form.elements.folder.value,
+      }),
+    });
+    if (!start.ok) throw Error((await start.json()).message);
+    const { id, upload } = await start.json();
+    const data = new FormData();
+    for (const [key, value] of Object.entries(upload.fields))
+      data.append(key, value);
+    data.append("file", file);
+    status.textContent = "Uploading…";
+    const sent = await fetch(upload.url, {
+      method: "POST",
+      body: data,
+      credentials: "omit",
+    });
+    if (!sent.ok) throw Error("Upload failed. Please try again.");
+    const complete = await fetch(
+      form.dataset.uploadUrl.replace(/uploads$/, id + "/complete"),
+      { method: "POST" },
+    );
+    if (!complete.ok) throw Error("The upload could not be completed.");
+    location.assign(complete.headers.get("HX-Redirect"));
+  } catch (error) {
+    status.textContent = error.message || "Upload failed. Please try again.";
+    button.disabled = false;
+  }
+});

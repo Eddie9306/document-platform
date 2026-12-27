@@ -1,6 +1,6 @@
 # Folio
 
-Folio is a local, interactive prototype of a B2B document-sharing workspace. The product name, cobalt identity, prices, and plan limits are working assumptions. Product scope and the proposed production architecture are in [the project context](docs/PROJECT_CONTEXT.md).
+Folio is a local, interactive prototype of a B2B document-sharing workspace. The product name, cobalt identity, prices, and plan limits are working assumptions. Product scope and architecture are in [the project context](docs/PROJECT_CONTEXT.md).
 
 ## Run with Docker Compose
 
@@ -11,7 +11,7 @@ test -f .env || (umask 077 && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -h
 docker compose up --build -d --wait
 ```
 
-Open [Folio](http://127.0.0.1:3000/). Docker installs the locked dependencies, type-checks the project, builds TypeScript and Tailwind, runs the tests, and starts NestJS and PostgreSQL. Run the same Compose command after editing the source to rebuild the app.
+Open [Folio](http://127.0.0.1:3000/). Docker installs the locked dependencies, type-checks the project, builds TypeScript and Tailwind, runs the tests, and starts NestJS, PostgreSQL, MinIO and Gotenberg. Run the same Compose command after editing the source to rebuild the app.
 
 ```sh
 docker compose ps
@@ -20,7 +20,7 @@ docker compose exec db psql -U folio -d folio
 docker compose down
 ```
 
-Set `APP_PORT` or `POSTGRES_PORT` in `.env` to change the published ports. Both services bind to loopback on the host. Host database clients connect to `127.0.0.1:5433`, and Compose services can reach PostgreSQL at `db:5432`. The database and user are both named `folio`. The named volume preserves PostgreSQL data across container recreation. The app applies committed Prisma migrations on startup. The Compose password generated above is URL-safe. Compose enables HTTP cookies on loopback for local development. Use HTTPS and secure cookies when deploying elsewhere.
+Set `APP_PORT` or `POSTGRES_PORT` in `.env` to change the published ports. Both services bind to loopback on the host. Host database clients connect to `127.0.0.1:5433`, and Compose services can reach PostgreSQL at `db:5432`. The database and user are both named `folio`. Named volumes preserve PostgreSQL records and document files across container recreation. The app applies committed Prisma migrations on startup. The Compose password generated above is URL-safe. Compose enables HTTP cookies on loopback for local development. Use HTTPS and secure cookies when deploying elsewhere.
 
 ## Account emails with Resend
 
@@ -38,9 +38,9 @@ Links use the configured public URL, expire after 24 hours, and are consumed by 
 
 ## Demonstrate sharing
 
-1. Register an account or log in, enter your personal workspace and open **Documents → Upload document**. Name the bundled sample and choose **Add sample PDF**.
+1. Register an account or log in, enter your personal workspace and open **Documents → Upload document**. Select a PDF, Word (.doc or .docx), or PowerPoint (.ppt or .pptx) file up to 20 MiB. Wait for the preview and choose **Open preview**.
 2. Open **Create share link**, name the link, and set visitor email, a demo passphrase, expiration, or download preferences.
-3. Copy the link and open it in another browser tab. Complete the access form and browse the three-page proposal.
+3. Copy the link and open it in another browser tab. Complete the access form and browse the uploaded document.
 4. Return to the document's **Analytics** tab. Open the visitor session to inspect observed pages and estimated active time.
 5. Revoke the link and refresh the viewer. The unavailable screen appears, and subsequent PDF requests are rejected.
 
@@ -54,9 +54,11 @@ The identity module validates registration and login with separate DTOs and rend
 
 Registration atomically creates the account, personal workspace, owner membership, and initial session. PostgreSQL stores password hashes (Argon2id) and session token digests. Sessions expire after seven days and logout revokes the current session. Every private workspace request resolves membership from the signed-in account. Email verification uses Resend. From **Log in → Forgot password?**, users can request a single-use link valid for 30 minutes. Resetting the password revokes all sessions for that account. Requests are limited to one email per account per minute. Delivery runs in the app process; if it restarts before sending, request another link.
 
-Document metadata, share links, visitor analytics, invitations, and billing remain prototype data in a separate in-memory store for each workspace. Personal workspaces start empty. Restarting the app resets these simulated records while preserving accounts, memberships, workspace names, and login sessions. Every simulated upload uses the bundled original PDF.
+Documents and folders persist in PostgreSQL. A five-minute signed POST uploads the original to a private S3 staging key. NestJS seals the uploaded bytes under a separate key and processes one preview at a time per app instance. PostgreSQL leases allow unfinished conversions to resume after a restart. PDFs are inspected with Poppler; Office files are checked for their expected document structure and converted to static PDFs with internal Gotenberg/LibreOffice. Encrypted files, previews over 50 MiB, and documents over 1,000 pages are unsupported. Fonts can affect Office layout. Failed previews can be retried from the document detail page. Expired staged uploads and deleted document objects are cleaned up in the background.
 
-Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Analytics combine seeded examples with live demo sessions. Page views count distinct pages observed per session, completion is observed pages divided by three, and active time is a periodic estimate while the viewer is visible. The prototype has no durable viewer sessions, event deduplication, inactivity detection, document storage, payment processing or enforced subscription quotas.
+Compose starts MinIO on loopback port 9000 and an isolated converter with no published port. Configure `STORAGE_PORT` if needed. Production uses a private Spaces bucket; configure `S3_ENDPOINT`, `S3_PUBLIC_ENDPOINT` (browser-reachable), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and the internal `GOTENBERG_URL`. Provision the bucket separately, enable browser POST CORS for the Folio origin, and leave `S3_CREATE_BUCKET` unset. Restrict converter network access. Share links, viewer sessions, analytics, invitations and billing remain prototype data and reset on app restart.
+
+Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Analytics combine seeded examples with live demo sessions. Page views count distinct pages observed per session, completion is observed pages divided by the document page count, and active time is a periodic estimate while the viewer is visible. The prototype has no durable viewer sessions, event deduplication, inactivity detection, payment processing or enforced subscription quotas.
 
 ## Checks
 
@@ -71,4 +73,4 @@ Run `npm run lint` to check server and browser code, tests, scripts, CSS, JSON, 
 Docker runs the same lint command during the build. To verify the Dockerfile and Compose configuration independently, run `docker build --check .` and `docker compose config --quiet`. Tests exercise document mutation, gated links, analytics, expiration, and revocation against the built demo service.
 
 
-With the Compose stack running, run `npm run test:identity` to exercise real HTTP routes against an isolated PostgreSQL schema. The test creates two accounts, restarts its own NestJS process, checks session revocation and workspace access, and removes its test schema.
+With the Compose stack running, run `npm run test:identity` to exercise real HTTP routes against an isolated PostgreSQL schema. The test creates two accounts, uploads all five supported formats, checks conversion and workspace access, restarts its NestJS process, and removes its isolated schema and bucket.

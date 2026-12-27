@@ -36,7 +36,11 @@
     >✕</button>
   </div>
   <form
-    hx-<%= method %>="<%= base + urls[kind] %>"
+    <% if (kind === 'upload') { %>
+      data-upload-url="<%= base + urls.upload %>"
+    <% } else { %>
+      hx-<%= method %>="<%= base + urls[kind] %>"
+    <% } %>
     <% if (kind === 'share' && !doc) { %>@htmx:config-request.camel="$event.detail.path='<%= base %>/documents/'+documentId+'/links'"
     <% } %>
   >
@@ -49,20 +53,18 @@
       </label>
     <% } %>
     <% if (kind === 'upload') { %>
-      <div class="sample">
-        <%- include('icon', { name: 'file-text' }) %>
-        <div><b>Northline brand proposal.pdf</b><small>Sample PDF · 3 pages</small></div>
-      </div>
-      <p>This demo adds the included PDF to your workspace.</p>
+      <label>Document<input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx" required></label>
+      <small>PDF, Word or PowerPoint · Up to 20 MiB</small>
+      <p role="status" aria-live="polite"></p>
     <% } %>
-    <% if (['share', 'folder', 'upload', 'rename'].includes(kind)) { %>
+    <% if (['share', 'folder', 'rename'].includes(kind)) { %>
       <label><%= kind === 'share' ? 'Link name' : kind === 'folder' ? 'Folder name' : 'Document name' %>
         <input
           autofocus
           name="name"
           required
           maxlength="100"
-          value="<%= kind === 'share' ? (link?.name || '') : kind === 'upload' ? 'Northline brand proposal' : kind ===
+          value="<%= kind === 'share' ? (link?.name || '') : kind ===
             'rename' ? doc.name : '' %>"
           placeholder="<%= kind === 'share' ? 'e.g. Client review' : '' %>"
         >
@@ -142,8 +144,8 @@
         class="btn"
         @click="$el.closest('dialog').close()"
       >Cancel</button>
-      <button class="btn primary"><%= ({
-        upload: 'Add sample PDF',
+      <button class="btn primary" type="submit"><%= ({
+        upload: 'Upload document',
         folder: 'Create folder',
         share: 'Save link',
         delete: 'Delete document',

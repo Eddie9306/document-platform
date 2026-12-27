@@ -9,13 +9,15 @@ const http = require("node:http");
 const { setTimeout: delay } = require("node:timers/promises");
 const { PrismaClient } = require("@prisma/client");
 
-test("personal workspaces, access rules, and persistent login sessions", async (t) => {
+test("workspace identity, private document uploads and Office previews", async (t) => {
   const schema = "identity_test_" + randomUUID().replaceAll("-", "");
   const url = new URL(process.env.DATABASE_URL);
   url.searchParams.set("schema", schema);
   const env = {
     ...process.env,
     DATABASE_URL: url.href,
+    S3_BUCKET: schema.replaceAll("_", "-"),
+    S3_PUBLIC_ENDPOINT: process.env.S3_ENDPOINT,
     COOKIE_SECURE: "false",
     HOST: "127.0.0.1",
   };
@@ -339,11 +341,109 @@ test("personal workspaces, access rules, and persistent login sessions", async (
     ).status,
     404,
   );
-  const upload = await own("/documents/uploads", {
-    method: "POST",
-    body: { name: "Private proposal" },
+  const prefix = alice.workspace + "/documents/";
+  const inputPDF = require("node:fs").readFileSync("samples/proposal.pdf");
+  const {
+    S3Client,
+    ListObjectsV2Command,
+    DeleteObjectsCommand,
+    DeleteBucketCommand,
+  } = require("@aws-sdk/client-s3");
+  const storage = new S3Client({
+    region: env.S3_REGION,
+    endpoint: env.S3_ENDPOINT,
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: env.S3_ACCESS_KEY,
+      secretAccessKey: env.S3_SECRET_KEY,
+    },
   });
-  const doc = upload.headers.get("HX-Redirect").split("?")[0];
+  t.after(async () => {
+    const Bucket = env.S3_BUCKET;
+    const listed = await storage.send(new ListObjectsV2Command({ Bucket }));
+    if (listed.Contents?.length)
+      await storage.send(
+        new DeleteObjectsCommand({
+          Bucket,
+          Delete: { Objects: listed.Contents.map(({ Key }) => ({ Key })) },
+        }),
+      );
+    await storage.send(new DeleteBucketCommand({ Bucket }));
+    storage.destroy();
+  });
+  const folderResponse = await own("/folders", {
+    method: "POST",
+    body: { name: "Proposals" },
+  });
+  assert.equal(folderResponse.status, 200);
+  const folder = await db.folder.findFirstOrThrow({
+    where: { workspaceId: alice.workspace.split("/").at(-1) },
+  });
+  async function uploadFile(filename, bytes, expected) {
+    const start = await fetch(origin + prefix + "uploads", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ filename, size: bytes.length, folder: folder.id }),
+    });
+    if (expected === "unsupported") {
+      assert.equal(start.status, 400);
+      return;
+    }
+    assert.equal(start.status, 201);
+    const { id, upload } = await start.json();
+    const data = new FormData();
+    for (const [key, value] of Object.entries(upload.fields))
+      data.append(key, value);
+    data.append("file", new Blob([bytes]), filename);
+    const sent = await fetch(upload.url, { method: "POST", body: data });
+    assert.ok(sent.ok, "signed upload: " + sent.status);
+    const path = prefix + id;
+    assert.equal(
+      (
+        await request(path + "/complete", {
+          cookie: alice.cookie,
+          method: "POST",
+        })
+      ).status,
+      200,
+    );
+    let document;
+    for (let i = 0; i < 400; i++) {
+      document = await db.document.findUniqueOrThrow({ where: { id } });
+      if (document.status !== "PROCESSING") break;
+      await delay(200);
+    }
+    assert.equal(document.status, expected, filename);
+    const content = await request(path + "/content", { cookie: alice.cookie });
+    assert.equal(content.status, expected === "READY" ? 200 : 404);
+    if (expected === "READY") {
+      assert.ok(document.pages > 0);
+      assert.equal(
+        Buffer.from(await content.arrayBuffer())
+          .subarray(0, 5)
+          .toString(),
+        "%PDF-",
+      );
+      assert.equal(
+        (await request(path + "/preview", { cookie: alice.cookie })).status,
+        200,
+      );
+    }
+    return path;
+  }
+  const doc = await uploadFile("Private proposal.pdf", inputPDF, "READY");
+  for (const [ext, encoded] of Object.entries(globalThis.officeFixtures ?? {}))
+    await uploadFile(
+      "Office fixture." + ext,
+      Buffer.from(encoded, "base64"),
+      "READY",
+    );
+  await uploadFile("Invalid.docx", inputPDF, "FAILED");
+  await uploadFile("Unsupported.xlsx", inputPDF, "unsupported");
   assert.ok(doc.startsWith(alice.workspace + "/documents/"));
   assert.equal(
     (
@@ -409,6 +509,14 @@ test("personal workspaces, access rules, and persistent login sessions", async (
   });
   await stop();
   await start();
+  assert.equal(
+    (await request(doc + "/content", { cookie: alice.cookie })).status,
+    200,
+  );
+  assert.match(
+    await (await own("/documents?q=Private&folderId=" + folder.id)).text(),
+    /Private proposal/,
+  );
   assert.equal(
     (await request("/app", { cookie: alice.cookie })).headers.get("location"),
     alice.workspace,

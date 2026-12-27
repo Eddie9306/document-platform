@@ -12,20 +12,24 @@ import {
 import { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { DocumentsService } from "./documents/documents.service";
 import { Share } from "./demo.service";
 
 import { WorkspaceDemos } from "./workspace-demos.service";
 
 @Controller()
 export class PublicController {
-  constructor(private readonly demos: WorkspaceDemos) {}
+  constructor(
+    private readonly demos: WorkspaceDemos,
+    private readonly documents: DocumentsService,
+  ) {}
 
   private grants = new Map<
     string,
     { link: string; revision: number; email: string; visit: string }
   >();
-  private active(token: string) {
-    const store = this.demos.forToken(token);
+  private async active(token: string) {
+    const store = await this.demos.forToken(token);
     const l = store.links.find(
       (x) =>
         x.token === token &&
@@ -61,14 +65,14 @@ export class PublicController {
   }
 
   @Get("view/:token")
-  viewer(
+  async viewer(
     @Req() r: Request,
     @Res() res: Response,
     @Param("token") token: string,
   ) {
-    let resolved: ReturnType<PublicController["active"]>;
+    let resolved: Awaited<ReturnType<PublicController["active"]>>;
     try {
-      resolved = this.active(token);
+      resolved = await this.active(token);
     } catch {
       return res.status(410).render("layouts/viewer", {
         mode: "unavailable",
@@ -90,12 +94,12 @@ export class PublicController {
   }
 
   @Post("view/:token/access")
-  access(
+  async access(
     @Res() res: Response,
     @Param("token") token: string,
     @Body() b: Record<string, string>,
   ) {
-    const { link: l, store } = this.active(token);
+    const { link: l, store } = await this.active(token);
     if (
       (l.email && !/^\S+@\S+\.\S+$/.test(b.email || "")) ||
       !store.matches(l, b.password)
@@ -111,26 +115,33 @@ export class PublicController {
   }
 
   @Get(["view/:token/content", "view/:token/download"])
-  content(
+  async content(
     @Req() r: Request,
     @Res() res: Response,
     @Param("token") token: string,
   ) {
-    const { link: l, store } = this.active(token);
+    const { link: l, store } = await this.active(token);
     const g = this.grant(r, l);
     if (!g) throw new ForbiddenException();
     if (r.path.endsWith("/download")) {
       if (!l.download) throw new ForbiddenException();
       const v = store.visits.find((v) => v.id === g.visit);
       if (v) v.downloads++;
-      res.attachment(store.doc(l.doc).name + ".pdf");
+      res.attachment(
+        store.doc(l.doc).name.replace(/\.(pdf|docx?|pptx?)$/i, "") + ".pdf",
+      );
     }
+    const doc = store.doc(l.doc);
+    if (doc.workspaceId)
+      return res
+        .type("application/pdf")
+        .send(await this.documents.content(doc.workspaceId, doc.id));
     return res.sendFile(join(process.cwd(), "samples/proposal.pdf"));
   }
 
   @Post("view/:token/sessions")
-  session(@Req() r: Request, @Param("token") token: string) {
-    const { link: l, store } = this.active(token);
+  async session(@Req() r: Request, @Param("token") token: string) {
+    const { link: l, store } = await this.active(token);
     const g = this.grant(r, l);
     if (!g) throw new ForbiddenException();
     const v = store.visit(l, g.email);
@@ -139,17 +150,23 @@ export class PublicController {
   }
 
   @Post("view/:token/events")
-  events(
+  async events(
     @Req() r: Request,
     @Param("token") token: string,
     @Body() b: { id: string; page: number; seconds: number },
   ) {
-    const { link: l, store } = this.active(token),
+    const { link: l, store } = await this.active(token),
       g = this.grant(r, l);
     const v =
       g?.visit === b.id &&
       store.visits.find((x) => x.id === b.id && x.link === l.id);
-    if (!v || ![1, 2, 3].includes(b.page) || !Number.isFinite(b.seconds))
+    if (
+      !v ||
+      !Number.isInteger(b.page) ||
+      b.page < 1 ||
+      b.page > (store.doc(l.doc).pages ?? 3) ||
+      !Number.isFinite(b.seconds)
+    )
       throw new ForbiddenException();
     v.pages[b.page] =
       (v.pages[b.page] || 0) + Math.max(0, Math.min(15, b.seconds));

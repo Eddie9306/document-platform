@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  documents            Document[]
   id                   String       @id @default(uuid()) @db.Uuid
   email                String       @unique @db.VarChar(254)
   name                 String       @db.VarChar(100)
@@ -24,6 +25,8 @@ model User {
 }
 
 model Workspace {
+  documents   Document[]
+  folders     Folder[]
   id          String       @id @default(uuid()) @db.Uuid
   name        String       @db.VarChar(128)
   createdAt   DateTime     @default(now())
@@ -56,4 +59,50 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+enum DocumentStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+  DELETED
+}
+
+model Folder {
+  id          String     @id @default(uuid()) @db.Uuid
+  workspaceId String     @db.Uuid
+  parentId    String?    @db.Uuid
+  name        String     @db.VarChar(100)
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent      Folder?    @relation("children", fields: [workspaceId, parentId], references: [workspaceId, id], onDelete: Restrict)
+  children    Folder[]   @relation("children")
+  documents   Document[]
+
+  @@unique([workspaceId, id])
+}
+
+model Document {
+  id          String         @id @default(uuid()) @db.Uuid
+  workspaceId String         @db.Uuid
+  uploadedBy  String         @db.Uuid
+  folderId    String?        @db.Uuid
+  name        String         @db.VarChar(100)
+  filename    String         @db.VarChar(255)
+  format      String         @db.VarChar(4)
+  size        Int
+  pages       Int?
+  status      DocumentStatus @default(UPLOADING)
+  staged      Boolean        @default(true)
+  originalKey String?
+  previewKey  String?
+  leaseUntil  DateTime?
+  error       String?
+  createdAt   DateTime       @default(now())
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User           @relation(fields: [uploadedBy], references: [id])
+  folder      Folder?        @relation(fields: [workspaceId, folderId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@index([workspaceId, folderId])
+  @@index([status, leaseUntil])
 }

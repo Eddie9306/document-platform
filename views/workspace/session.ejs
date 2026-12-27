@@ -12,7 +12,7 @@
       <p><%= s.link(visit.link).name %> · <%= visit.downloads %> downloads initiated</p>
     </div>
   </div>
-  <% for (let i = 1; i <= 3; i++) { %>
+  <% for (let i = 1; i <= (s.docs.find(d => d.id === visit.doc)?.pages ?? 3); i++) { %>
     <div class="datarow"><b>Page <%= i %></b><span><%= i in visit.pages ? Math.round(visit.pages[i]) + 's estimated active time' : 'Unviewed' %></span></div>
   <% } %>
 </section>

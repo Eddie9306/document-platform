@@ -19,7 +19,7 @@ Avoid generic workflow builders, AI, signatures and client rooms in MVP. The roa
 ## 2. MVP scope
 - Register/login, email verification, password recovery; initial personal workspace and owner membership.
 - Workspace membership and roles (OWNER, ADMIN, MEMBER); invitations can follow initial single-user flow.
-- Private PDF upload, list/search, folders, move/rename/delete; no document replacement/versioning initially.
+- Private PDF, Word (DOC/DOCX) and PowerPoint (PPT/PPTX) upload, list/search, folders, move/rename/delete; no document replacement/versioning initially.
 - Multiple share links per document, optional password, email collection, expiration, revocation, download preference.
 - Mobile-responsive public PDF viewer, page navigation, zoom, full screen, access verification.
 - Analytics by document, link and session: opens, page views, approximate active page time, completion, initiated downloads.
@@ -150,7 +150,7 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 0. Install optional OpenAI frontend-skill in Codex if available; Figma MCP optional. Neither is a dependency of the product.
 1. Prototype: design system, original visual design, actual EJS pages/layouts/partials, sample data, HTMX and Alpine interactions. Build and run locally, inspect desktop/mobile. No real auth/storage/database/billing yet. Simulate the end-to-end journey: upload -> share -> visitor access -> analytics.
 2. Implemented vertical slice: registration, login/logout, PostgreSQL sessions, workspace membership and authorization via Prisma. Verification emails use Resend with single-use confirmation links. A requested email change takes effect only after confirmation from the new inbox. Password recovery uses single-use email links and revokes existing sessions on success.
-3. Document upload/validation, folders, private storage.
+3. Persistent folders and documents, signed uploads to private S3-compatible storage, PDF validation and static Office-to-PDF previews with internal Gotenberg. PostgreSQL stores processing leases.
 4. Share links and viewer/session access.
 5. Analytics ingestion, aggregations, notifications.
 6. Invitations, subscription limits, billing, deployment and initial customer testing.

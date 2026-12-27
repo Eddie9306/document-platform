@@ -73,7 +73,7 @@ try {
   }).promise;
   await draw();
   async function start() {
-    if (session || document.hidden) return;
+    if (reader.dataset.private === "true" || session || document.hidden) return;
     session = (await post("/sessions", {})).id;
     started = performance.now();
     record();

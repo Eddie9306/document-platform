@@ -7,24 +7,24 @@
     <% if (doc) { %>
       <b><%= doc.name %></b>
     <% } %>
-    <small>Demo viewer</small>
+    <small><%= locals.privateUrl ? "Workspace preview" : "Document viewer" %></small>
   </header>
   <% if (mode === 'viewer') { %>
-    <main id="reader" data-url="/view/<%= link.token %>">
+    <main id="reader" data-url="<%= locals.privateUrl || ('/view/' + link.token) %>" data-private="<%= Boolean(locals.privateUrl) %>">
       <div class="pagesurface">
         <canvas aria-label="Document page"></canvas>
         <p id="reader-status" role="status">Loading document…</p>
       </div>
       <div class="readerbar">
-        <button id="prev" aria-label="Previous page">←</button>
-        <output id="page">1 / 3</output>
-        <button id="next" aria-label="Next page">→</button><span></span>
+        <button id="prev" disabled aria-label="Previous page">←</button>
+        <output id="page">1 / <%= doc.pages || 3 %></output>
+        <button id="next" disabled aria-label="Next page">→</button><span></span>
         <button id="out" aria-label="Zoom out">−</button>
         <button id="in" aria-label="Zoom in">+</button>
         <button id="full" aria-label="Full screen">
           <%- include('../components/icon', { name: 'maximize' }) %>
         </button>
-        <% if (link.download) { %>
+        <% if (link?.download) { %>
           <a href="/view/<%= link.token %>/download" aria-label="Download PDF">
             <%- include('../components/icon', { name: 'download' }) %>
           </a>

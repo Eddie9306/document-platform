@@ -12,6 +12,9 @@ import {
 } from "node:crypto";
 
 export interface DocumentItem {
+  workspaceId?: string;
+  pages?: number | null;
+  status?: string;
   id: string;
   name: string;
   folder: string;
@@ -264,14 +267,18 @@ export class DemoService {
       observed = 0,
       views = 0;
     const counts = new Map<string, number>();
-    const pageTime = [0, 0, 0];
+    const pageTime = Array<number>(
+      doc ? (this.docs.find((d) => d.id === doc)?.pages ?? 3) : 3,
+    ).fill(0);
+    let possiblePages = 0;
     for (const v of visits) {
       const pages = Object.entries(v.pages);
+      possiblePages += this.docs.find((d) => d.id === v.doc)?.pages ?? 3;
       observed += pages.length;
       views += pages.length;
       for (const [p, t] of pages) {
         seconds += t;
-        pageTime[+p - 1] += t;
+        pageTime[+p - 1] = (pageTime[+p - 1] ?? 0) + t;
       }
       const bucket = series[Math.floor((v.time - start) / days)];
       if (bucket) {
@@ -286,7 +293,7 @@ export class DemoService {
       views,
       pageTime,
       average: Math.round(seconds / (visits.length || 1)),
-      completion: Math.round((100 * observed) / (3 * (visits.length || 1))),
+      completion: Math.round((100 * observed) / (possiblePages || 1)),
       ranked: this.docs
         .map((doc) => ({ doc, views: counts.get(doc.id) || 0 }))
         .sort((a, b) => b.views - a.views),
