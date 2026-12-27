@@ -119,7 +119,7 @@ PATCH, DELETE P/members/:id (partial)
 GET P/settings/billing (page)
 POST P/settings/billing/checkout, /portal (redirect to provider)
 POST /webhooks/billing (signed, idempotent; provider TBD)
-Invitation acceptance route to be finalized.
+GET /invitation?token=... (review) and POST /invitation (accept).
 
 Use HTMX request header to choose a full page or partial where appropriate; vary caches by HX-Request (private content no shared caching), preserve browser navigation/history, handle validation and redirects correctly. No general-purpose duplicate REST API. Use JSON for direct uploads, charts, analytics event ingestion and external integrations.
 
@@ -153,7 +153,7 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 3. Persistent folders and documents, signed uploads to private S3-compatible storage, PDF validation and static Office-to-PDF previews with internal Gotenberg. PostgreSQL stores processing leases.
 4. Implemented: PostgreSQL-backed share links, link-scoped visitor grants and viewing sessions. Revocation, expiration, document availability, grant revision and download settings are checked on the server.
 5. Implemented: persistent session, page and initiated-download analytics; visibility-aware batched page intervals; workspace, document and link reports; daily deduplicated opening emails to the verified uploader via Resend.
-6. Invitations, subscription limits, billing, deployment and initial customer testing.
+6. Implemented: workspace invitations with verified account matching, seven-day single-use links, cancellation, and workspace switching. Next: subscription limits, billing, deployment and initial customer testing.
 
 Acceptance of first prototype: navigable links, correct private/public layouts, list/detail/tabs, working mock upload and share modal, viewer access and page interactions, illustrative analytics, empty/loading/error states, responsive design. Clearly label mock functionality and don't persist secrets. Use actual target stack from the start, not React prototypes.
 

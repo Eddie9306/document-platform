@@ -76,7 +76,6 @@ export class DemoService {
     revoked: i === 11,
     revision: 0,
   }));
-  invitations: { email: string; role: string }[] = [];
   visits: Visit[] = [];
   downloads: { doc: string; link: string; time: number }[] = [];
   constructor(seed = true) {

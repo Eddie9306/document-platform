@@ -28,7 +28,7 @@ const publicProfile = {
   emailVerifiedAt: true,
 } as const;
 
-function emailAddress(value: unknown) {
+export function emailAddress(value: unknown) {
   const email = field(value, "email address", 254).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new BadRequestException("Enter a valid email address.");
@@ -159,10 +159,26 @@ export class IdentityService {
       throw new NotFoundException();
     const membership = await this.db.membership.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: user.id } },
-      select: { role: true, workspace: { select: { id: true, name: true } } },
+      select: {
+        role: true,
+        workspace: { select: { id: true, name: true } },
+        user: {
+          select: {
+            memberships: {
+              select: { workspace: { select: { id: true, name: true } } },
+              orderBy: { createdAt: "asc" },
+            },
+          },
+        },
+      },
     });
     if (!membership) throw new NotFoundException();
-    return { ...membership, user };
+    return {
+      role: membership.role,
+      workspace: membership.workspace,
+      workspaces: membership.user.memberships.map((m) => m.workspace),
+      user,
+    };
   }
   async members(workspaceId: string) {
     const rows = await this.db.membership.findMany({

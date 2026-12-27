@@ -44,6 +44,7 @@ export class IdentityController {
   form(@Req() req: Request, @Res() res: Response) {
     return res.render("layouts/auth", {
       mode: req.path.slice(1),
+      invitationToken: req.query.invitation,
       error: "",
       resetComplete: req.path === "/login" && req.query.reset === "success",
     });
@@ -116,22 +117,32 @@ export class IdentityController {
   }
   @Post("login")
   @UseFilters(AuthFormFilter)
-  async login(@Body(credentialsPipe) body: LoginDto, @Res() res: Response) {
-    return this.startSession(res, await this.identity.login(body));
+  async login(
+    @Body(credentialsPipe) body: LoginDto,
+    @Body("invitation") invitation: unknown,
+    @Res() res: Response,
+  ) {
+    return this.startSession(res, await this.identity.login(body), invitation);
   }
 
   @Post("register")
   @UseFilters(AuthFormFilter)
   async register(
     @Body(credentialsPipe) body: RegisterDto,
+    @Body("invitation") invitation: unknown,
     @Res() res: Response,
   ) {
-    return this.startSession(res, await this.identity.register(body));
+    return this.startSession(
+      res,
+      await this.identity.register(body),
+      invitation,
+    );
   }
 
   private startSession(
     res: Response,
     session: { token: string; workspace: string; notice?: string },
+    invitation: unknown,
   ) {
     res.cookie(sessionCookie, session.token, {
       httpOnly: true,
@@ -140,6 +151,8 @@ export class IdentityController {
       maxAge: lifetime,
       path: "/",
     });
+    if (typeof invitation === "string" && /^[a-f0-9]{64}$/.test(invitation))
+      return res.redirect(303, "/invitation?token=" + invitation);
     return res.redirect(
       303,
       "/app/" +

@@ -23,6 +23,7 @@ export class AuthFormFilter implements ExceptionFilter {
       .status(error.getStatus())
       .render("layouts/auth", {
         token: isResetToken(token) ? token : "",
+        invitationToken: http.getRequest<Request>().body?.invitation,
         mode: http.getRequest<Request>().route.path.split("/").pop(),
         error: Array.isArray(message) ? message[0] : message,
       });

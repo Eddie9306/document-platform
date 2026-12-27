@@ -44,3 +44,37 @@ test("Resend test-sender rejections identify the restriction without logging add
     "Resend rejected verification email (HTTP 403). Test sender restricted to the Resend account email.",
   );
 });
+
+test("workspace invitation email includes the single-use review link and escapes the workspace name", async (t) => {
+  const previousKey = process.env.RESEND_API_KEY,
+    previousUrl = process.env.PUBLIC_APP_URL;
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previousKey;
+    if (previousUrl === undefined) delete process.env.PUBLIC_APP_URL;
+    else process.env.PUBLIC_APP_URL = previousUrl;
+  });
+  process.env.RESEND_API_KEY = "test-only";
+  process.env.PUBLIC_APP_URL = "https://folio.example.test";
+  const fetchMail = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ id: "example" }),
+  );
+  const token = "a".repeat(64);
+  assert.equal(
+    await new ResendService().sendInvitation(
+      "guest@example.test",
+      "Studio <A>",
+      token,
+    ),
+    true,
+  );
+  const [endpoint, options] = fetchMail.mock.calls[0].arguments;
+  assert.equal(endpoint, "https://api.resend.com/emails");
+  const payload = JSON.parse(options.body);
+  assert.deepEqual(payload.to, ["guest@example.test"]);
+  const link = "https://folio.example.test/invitation?token=" + token;
+  assert.ok(payload.text.endsWith(link));
+  assert.ok(payload.html.includes('href="' + link + '"'));
+  assert.match(payload.html, /Studio &lt;A&gt;/);
+  assert.match(payload.html, /7 days/);
+});

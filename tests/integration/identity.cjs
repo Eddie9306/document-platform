@@ -631,13 +631,82 @@ test("workspace identity, private document uploads and Office previews", async (
   const bobUser = await db.user.findUniqueOrThrow({
     where: { email: bob.email.toLowerCase() },
   });
-  await db.membership.create({
-    data: {
-      userId: bobUser.id,
-      workspaceId: alice.workspace.split("/").pop(),
-      role: "Member",
-    },
+  const issue = (role = "Member") =>
+    own("/invitations", {
+      method: "POST",
+      body: { email: bob.email.toUpperCase(), role },
+    });
+  assert.equal((await issue("Owner")).status, 400);
+  assert.equal((await issue("Admin")).status, 200);
+  const invitationLink = () => new URL(messages.at(-1).text.split("\n").at(-1));
+  const canceled = invitationLink();
+  assert.equal(
+    (
+      await own("/invitations/cancel", {
+        method: "POST",
+        body: { email: bob.email },
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await request(canceled.pathname + canceled.search)).status,
+    410,
+  );
+  assert.equal((await issue()).status, 200);
+  const expired = invitationLink();
+  await db.invitation.updateMany({
+    where: { email: bob.email },
+    data: { expiresAt: new Date(0) },
   });
+  assert.equal((await request(expired.pathname + expired.search)).status, 410);
+  assert.equal((await issue()).status, 200);
+  assert.deepEqual(messages.at(-1).to, [bob.email]);
+  const invitation = invitationLink();
+  const invitationToken = invitation.searchParams.get("token");
+  assert.equal((await issue()).status, 409);
+  await stop();
+  await start();
+  assert.match(
+    await (await own("/settings/members")).text(),
+    /bob-updated@example.test/,
+  );
+  assert.match(
+    await (await request(invitation.pathname + invitation.search)).text(),
+    /Create an account/,
+  );
+  const signIn = await request("/login", {
+    method: "POST",
+    body: { email: bob.email, password, invitation: invitationToken },
+  });
+  assert.equal(
+    signIn.headers.get("location"),
+    invitation.pathname + invitation.search,
+  );
+  const accept = (cookie) =>
+    request("/invitation", {
+      method: "POST",
+      cookie,
+      body: { token: invitationToken },
+    });
+  assert.equal((await accept(alice.cookie)).status, 403);
+  const accepted = await Promise.all([accept(bob.cookie), accept(bob.cookie)]);
+  assert.deepEqual(accepted.map((r) => r.status).sort(), [303, 410]);
+  assert.equal(
+    accepted.find((r) => r.status === 303).headers.get("location"),
+    alice.workspace,
+  );
+  assert.equal((await issue()).status, 409);
+  assert.equal(
+    (
+      await request(alice.workspace + "/invitations", {
+        method: "POST",
+        cookie: bob.cookie,
+        body: { role: "Member", email: "other@example.test" },
+      })
+    ).status,
+    403,
+  );
   assert.equal(
     (await request(alice.workspace, { cookie: bob.cookie })).status,
     200,
@@ -808,7 +877,7 @@ test("workspace identity, private document uploads and Office previews", async (
     assert.ok(message.html.includes('href="' + url.href + '"'));
     return url;
   }
-  const first = await resetMessage(8);
+  const first = await resetMessage(11);
   const newPassword = randomUUID();
   const reset = (url, candidate) =>
     post(url.pathname, {
@@ -824,7 +893,7 @@ test("workspace identity, private document uploads and Office previews", async (
   assert.equal((await request(first.pathname + first.search)).status, 400);
   assert.equal((await reset(first, newPassword)).status, 400);
   await forgot(bob.email);
-  const fresh = await resetMessage(9);
+  const fresh = await resetMessage(12);
   const form = await request(fresh.pathname + fresh.search);
   assert.match(await form.text(), /autocomplete="new-password"/);
   const weak = await reset(fresh, "short");
@@ -857,4 +926,54 @@ test("workspace identity, private document uploads and Office previews", async (
     (await login(bob.email, newPassword)).headers.get("location"),
     bob.workspace,
   );
+
+  const invitedEmail = "new-admin@example.test";
+  const bobLogin = await login(bob.email, newPassword);
+  const ownerCookie = bobLogin.headers.get("set-cookie").split(";")[0];
+  const teamInvite = (cookie, email, role) =>
+    request(bob.workspace + "/invitations", {
+      method: "POST",
+      cookie,
+      body: { email, role },
+    });
+  assert.equal(
+    (await teamInvite(ownerCookie, invitedEmail, "Admin")).status,
+    200,
+  );
+  const adminLink = invitationLink();
+  const adminToken = adminLink.searchParams.get("token");
+  const registered = await post("/register", {
+    email: invitedEmail,
+    name: "New admin",
+    password,
+    invitation: adminToken,
+  });
+  assert.equal(
+    registered.headers.get("location"),
+    adminLink.pathname + adminLink.search,
+  );
+  const invitedCookie = registered.headers.get("set-cookie").split(";")[0];
+  const acceptAdmin = () =>
+    request("/invitation", {
+      method: "POST",
+      cookie: invitedCookie,
+      body: { token: adminToken },
+    });
+  assert.equal((await acceptAdmin()).status, 403);
+  const verification = new URL(messages.at(-1).text.split("\n").at(-1));
+  assert.equal(
+    (await confirmEmail(verification.searchParams.get("token"))).status,
+    200,
+  );
+  assert.equal((await acceptAdmin()).headers.get("location"), bob.workspace);
+  assert.equal(
+    (await teamInvite(invitedCookie, "more@example.test", "Admin")).status,
+    403,
+  );
+  assert.equal(
+    (await teamInvite(invitedCookie, "more@example.test", "Member")).status,
+    200,
+  );
+  const overview = await request(bob.workspace, { cookie: invitedCookie });
+  assert.match(await overview.text(), /New admin&#39;s workspace/);
 });

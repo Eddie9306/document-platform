@@ -19,7 +19,9 @@
         <%- include('../components/icon', { name: 'chevrons-up-down' }) %>
       </summary>
       <div class="dropdown">
-        <a href="<%= base %>"><%= access.workspace.name %> ✓</a>
+        <% for (const ws of access.workspaces) { %>
+          <a href="/app/<%= ws.id %>"><%= ws.name %><%= ws.id === access.workspace.id ? ' ✓' : '' %></a>
+        <% } %>
         <a href="<%= base %>/settings">Workspace settings</a>
       </div>
     </details>
@@ -46,7 +48,7 @@
         </a>
       <% } %>
     </nav>
-    <div class="account"><small><i class="dot"></i>Personal workspace</small>
+    <div class="account"><small><i class="dot"></i>Workspace account</small>
       <details>
         <summary><span class="avatar"><%= access.user.name.split(' ').map(n => n[0]).slice(0, 2).join('') %></span><span><b><%= access.user.name %></b><small>Workspace <%= access.role.toLowerCase() %></small></span>
           <%- include('../components/icon', { name: 'chevrons-up-down' }) %>

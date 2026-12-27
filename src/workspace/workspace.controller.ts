@@ -15,12 +15,15 @@ import { WorkspaceViewService } from "./workspace-view.service";
 import { WorkspacePage } from "./workspace-page.decorator";
 import { IdentityService } from "../identity/identity.service";
 
+import { InvitationsService } from "./invitations.service";
+
 @WorkspacePage()
 @Controller("app/:workspace")
 export class WorkspaceController {
   constructor(
     private readonly view: WorkspaceViewService,
     private readonly identity: IdentityService,
+    private readonly invitations: InvitationsService,
   ) {}
   @Get()
   overview(@Res() res: Response) {
@@ -30,6 +33,10 @@ export class WorkspaceController {
   @Get(["settings", "settings/members"])
   async settings(@Req() r: Request, @Res() res: Response) {
     return this.view.page(res, "Settings", "settings", {
+      invitations:
+        r.path.endsWith("/members") && this.view.access.role !== "Member"
+          ? await this.invitations.list(this.view.access.workspace.id)
+          : [],
       members: r.path.endsWith("/members")
         ? await this.identity.members(this.view.access.workspace.id)
         : [],
@@ -43,17 +50,19 @@ export class WorkspaceController {
   }
 
   @Post("invitations")
-  async invite(@Res() res: Response, @Body("email") email: string) {
-    this.identity.manage(this.view.access);
-    if (
-      !/^\S+@\S+\.\S+$/.test(email) ||
-      this.view.store.invitations
-        .concat(await this.identity.members(this.view.access.workspace.id))
-        .some((m) => m.email === email)
-    )
-      throw new BadRequestException("Enter a new email address.");
-    this.view.store.invitations.push({ email, role: "Member" });
-    return this.view.done(res, "/settings/members", "Demo invitation created");
+  async invite(
+    @Res() res: Response,
+    @Body("email") email: unknown,
+    @Body("role") role: unknown,
+  ) {
+    await this.invitations.issue(this.view.access, email, role);
+    return this.view.done(res, "/settings/members", "Invitation sent");
+  }
+
+  @Post("invitations/cancel")
+  async cancel(@Res() res: Response, @Body("email") email: unknown) {
+    await this.invitations.cancel(this.view.access, email);
+    return this.view.done(res, "/settings/members", "Invitation canceled");
   }
 
   @Patch("members/:id")

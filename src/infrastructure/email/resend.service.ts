@@ -78,6 +78,39 @@ export class ResendService {
     }
   }
 
+  async sendInvitation(email: string, workspace: string, token: string) {
+    try {
+      const url = new URL("/invitation", process.env.PUBLIC_APP_URL);
+      url.searchParams.set("token", token);
+      const subject = "Your Folio workspace invitation";
+      const instructions =
+        "You have been invited to join " +
+        workspace +
+        ". Sign in with the invited email address to accept.";
+      const html = await renderFile(
+        join(process.cwd(), "views/emails/account-link.ejs"),
+        {
+          url: url.href,
+          subject,
+          heading: "Join your team",
+          instructions,
+          expires: "7 days",
+          action: "Review invitation",
+        },
+      );
+      return this.deliver(
+        email,
+        "workspace invitation",
+        subject,
+        instructions + "\n\n" + url.href,
+        html,
+      );
+    } catch {
+      this.logger.warn("Unable to render workspace invitation email.");
+      return false;
+    }
+  }
+
   async sendDocumentOpened(
     email: string,
     name: string,

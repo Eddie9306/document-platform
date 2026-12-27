@@ -1,4 +1,4 @@
-<% const titles = {login:'Welcome back',register:'Create your workspace','forgot-password':'Password recovery','reset-password':'Choose a new password','verify-email':'Email verification'}; %>
+<% const inviteToken = typeof locals.invitationToken === 'string' && /^[a-f0-9]{64}$/.test(locals.invitationToken) ? locals.invitationToken : ''; const inviteQuery = inviteToken ? '?invitation='+inviteToken : ''; const titles = {invitation:'Workspace invitation',login:'Welcome back',register:'Create your workspace','forgot-password':'Password recovery','reset-password':'Choose a new password','verify-email':'Email verification'}; %>
 <%- include('../components/head', {title:titles[mode]}) %>
 <body class="auth">
   <header><%- include('../components/brand', {href:'/'}) %></header>
@@ -8,6 +8,7 @@
       <% if (locals.resetComplete) { %><p role="status">Password updated. Log in with your new password.</p><% } %>
       <% if (error) { %><p role="alert"><%= error %></p><% } %>
       <form method="post" action="/<%= mode %>">
+        <% if (inviteToken) { %><input type="hidden" name="invitation" value="<%= inviteToken %>"><% } %>
         <% if (mode === 'register') { %>
           <label>Full name<input name="name" required maxlength="100" autocomplete="name"></label>
         <% } %>
@@ -19,10 +20,33 @@
       <% if (mode === 'login') { %>
         <nav class="authlinks" aria-label="Account options">
           <a class="textlink" href="/forgot-password">Forgot password?</a>
-          <a class="textlink" href="/register">Create an account</a>
+          <a class="textlink" href="/register<%= inviteQuery %>">Create an account</a>
         </nav>
       <% } else { %>
-        <a class="textlink" href="/login">Back to login</a>
+        <a class="textlink" href="/login<%= inviteQuery %>">Back to login</a>
+      <% } %>
+    <% } else if (mode === 'invitation') { %>
+      <% if (!invitation) { %>
+        <p>This invitation is unavailable. Ask a workspace administrator for a new invitation.</p>
+      <% } else { %>
+        <p>You’re invited to join <strong><%= invitation.workspace.name %></strong> as <%= invitation.role === 'Admin' ? 'an administrator' : 'a member' %>.</p>
+        <% if (!user) { %>
+          <p>Use <strong><%= invitation.email %></strong> to join.</p>
+          <a class="btn primary" href="/login?invitation=<%= token %>">Log in</a>
+          <a class="textlink" href="/register?invitation=<%= token %>">Create an account</a>
+        <% } else if (user.email !== invitation.email) { %>
+          <p>You’re signed in as <%= user.email %>. Sign in with <%= invitation.email %> and reopen the invitation.</p>
+          <form action="/logout" method="post"><button class="btn">Log out</button></form>
+        <% } else if (!user.emailVerifiedAt) { %>
+          <p>Verify your email address, then return here to accept your invitation.</p>
+          <a class="btn" href="/invitation?token=<%= token %>">Check verification</a>
+          <form action="/verify-email/resend" method="post"><button class="textlink">Resend verification email</button></form>
+        <% } else { %>
+          <form action="/invitation" method="post">
+            <input type="hidden" name="token" value="<%= token %>">
+            <button class="btn primary">Accept invitation</button>
+          </form>
+        <% } %>
       <% } %>
     <% } else if (mode === 'verify-email') { %>
       <% if (status === 'confirm') { %>
@@ -44,7 +68,7 @@
           <button class="btn primary">Send reset link</button>
         </form>
       <% } %>
-      <a class="textlink" href="/login">Back to login</a>
+      <a class="textlink" href="/login<%= inviteQuery %>">Back to login</a>
     <% } else if (mode === 'reset-password') { %>
       <% if (token) { %>
         <% if (locals.error) { %><p role="alert"><%= error %></p><% } %>
@@ -58,7 +82,7 @@
         <p role="alert">This link is invalid or expired.</p>
         <a class="textlink" href="/forgot-password">Request a new link</a>
       <% } %>
-      <a class="textlink" href="/login">Back to login</a>
+      <a class="textlink" href="/login<%= inviteQuery %>">Back to login</a>
     <% } %>
   </main>
 </body></html>

@@ -39,7 +39,9 @@
         <% } %>
       </div>
     <% } %>
+    <% if (access.role !== 'Member') { %>
     <h2>Invitations</h2>
+    <% if (access.user.emailVerifiedAt) { %>
     <form hx-post="<%= base %>/invitations">
       <label>Email address
         <input
@@ -48,10 +50,20 @@
           type="email"
         >
       </label>
-      <button class="btn primary">Create demo invitation</button>
+      <label>Role<select name="role"><option>Member</option><% if (access.role === 'Owner') { %><option>Admin</option><% } %></select></label>
+      <button class="btn primary">Send invitation</button>
     </form>
-    <% for (const i of s.invitations) { %>
-      <div class="datarow"><%= i.email %><span>Pending</span></div>
+    <% } else { %><p>Verify your email in General settings to invite teammates.</p><% } %>
+    <% for (const i of invitations) { %>
+      <div class="datarow"><span><%= i.email %><small><%= i.role %> · Pending</small></span>
+        <% if (access.role === 'Owner' || i.role === 'Member') { %>
+          <form hx-post="<%= base %>/invitations/cancel">
+            <input type="hidden" name="email" value="<%= i.email %>">
+            <button class="textlink">Cancel invitation</button>
+          </form>
+        <% } %>
+      </div>
+    <% } %>
     <% } %>
   </section>
 <%

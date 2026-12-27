@@ -54,6 +54,17 @@ async function bootstrap() {
     }),
   );
   app.use(
+    "/app/:workspace/invitations",
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 30,
+      skip: (req) => req.method !== "POST" || req.path !== "/",
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+      message: "Too many invitations. Please try again later.",
+    }),
+  );
+  app.use(
     "/view/:token/access",
     rateLimit({
       windowMs: 15 * 60 * 1000,

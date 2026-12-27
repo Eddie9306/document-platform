@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  sentInvitations      Invitation[]
   documents            Document[]
   id                   String       @id @default(uuid()) @db.Uuid
   email                String       @unique @db.VarChar(254)
@@ -25,6 +26,7 @@ model User {
 }
 
 model Workspace {
+  invitations     Invitation[]
   analyticsVisits AnalyticsVisit[]
   downloads       AnalyticsDownload[]
   documents       Document[]
@@ -51,6 +53,19 @@ model Membership {
 
   @@id([workspaceId, userId])
   @@index([userId])
+}
+
+model Invitation {
+  workspaceId String    @db.Uuid
+  email       String    @db.VarChar(254)
+  role        Role
+  invitedBy   String    @db.Uuid
+  digest      String    @unique @db.Char(64)
+  expiresAt   DateTime
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  inviter     User      @relation(fields: [invitedBy], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, email])
 }
 
 model Session {
