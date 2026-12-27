@@ -1,3 +1,4 @@
+import { field } from "./shared/field";
 import {
   BadRequestException,
   Injectable,
@@ -53,11 +54,6 @@ const names = [
   "Content strategy proposal",
   "Launch research report",
 ];
-export function field(value: unknown, label: string, max = 100) {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
-    throw new BadRequestException("Enter a valid " + label + ".");
-  return value.trim();
-}
 @Injectable()
 export class DemoService {
   plan = "Pro";
@@ -135,6 +131,31 @@ export class DemoService {
     if (!f) throw new NotFoundException();
     return f;
   }
+  addFolder(name: string, parent = "") {
+    if (parent) this.folder(parent);
+    const folder = {
+      id: randomUUID(),
+      name: field(name, "folder name"),
+      parent,
+    };
+    this.folders.push(folder);
+    return folder;
+  }
+
+  renameFolder(id: string, name: string) {
+    this.folder(id).name = field(name, "folder name");
+  }
+
+  removeFolder(id: string) {
+    this.folder(id);
+    if (
+      this.docs.some((doc) => doc.folder === id) ||
+      this.folders.some((folder) => folder.parent === id)
+    )
+      throw new BadRequestException("Empty this folder first.");
+    this.folders = this.folders.filter((folder) => folder.id !== id);
+  }
+
   state(l: Share) {
     return l.revoked
       ? "Revoked"

@@ -41,3 +41,18 @@ test("editing access rules invalidates the previous grant revision", () => {
   assert.equal(l.revision, revision + 1);
   assert.equal(s.state(l), "Expired");
 });
+
+test("folders must be empty before deletion", () => {
+  const store = new DemoService(false);
+  const parent = store.addFolder("Parent");
+  const child = store.addFolder("Child", parent.id);
+  assert.throws(() => store.removeFolder(parent.id), /Empty this folder first/);
+  store.renameFolder(child.id, "Renamed");
+  assert.equal(store.folder(child.id).name, "Renamed");
+  store.removeFolder(child.id);
+  const doc = store.saveDoc(null, { name: "Proposal", folder: parent.id });
+  assert.throws(() => store.removeFolder(parent.id), /Empty this folder first/);
+  store.deleteDoc(doc.id);
+  store.removeFolder(parent.id);
+  assert.equal(store.folders.length, 0);
+});

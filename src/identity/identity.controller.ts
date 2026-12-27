@@ -2,13 +2,22 @@ import {
   Body,
   Controller,
   Get,
-  HttpException,
   Post,
   Req,
   Res,
+  UseFilters,
+  ValidationPipe,
 } from "@nestjs/common";
 import { Request, Response } from "express";
 import { IdentityService, lifetime, sessionCookie } from "./identity.service";
+
+import { AuthFormFilter } from "./auth-form.filter";
+import { LoginDto, RegisterDto } from "./dto/credentials.dto";
+
+const credentialsPipe = new ValidationPipe({
+  transform: true,
+  whitelist: true,
+});
 
 @Controller()
 export class IdentityController {
@@ -28,29 +37,33 @@ export class IdentityController {
   form(@Req() req: Request, @Res() res: Response) {
     return res.render("layouts/auth", { mode: req.path.slice(1), error: "" });
   }
-  @Post(["login", "register"])
-  async submit(
-    @Req() req: Request,
+  @Post("login")
+  @UseFilters(AuthFormFilter)
+  async login(@Body(credentialsPipe) body: LoginDto, @Res() res: Response) {
+    return this.startSession(res, await this.identity.login(body));
+  }
+
+  @Post("register")
+  @UseFilters(AuthFormFilter)
+  async register(
+    @Body(credentialsPipe) body: RegisterDto,
     @Res() res: Response,
-    @Body() body: Record<string, unknown>,
   ) {
-    const mode = req.path === "/register" ? "register" : "login";
-    try {
-      const session = await this.identity[mode](body);
-      res.cookie(sessionCookie, session.token, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.COOKIE_SECURE !== "false",
-        maxAge: lifetime,
-        path: "/",
-      });
-      return res.redirect(303, "/app/" + session.workspace);
-    } catch (error) {
-      if (!(error instanceof HttpException)) throw error;
-      return res
-        .status(error.getStatus())
-        .render("layouts/auth", { mode, error: error.message });
-    }
+    return this.startSession(res, await this.identity.register(body));
+  }
+
+  private startSession(
+    res: Response,
+    session: { token: string; workspace: string },
+  ) {
+    res.cookie(sessionCookie, session.token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.COOKIE_SECURE !== "false",
+      maxAge: lifetime,
+      path: "/",
+    });
+    return res.redirect(303, "/app/" + session.workspace);
   }
   @Post("logout")
   async logout(@Req() req: Request, @Res() res: Response) {

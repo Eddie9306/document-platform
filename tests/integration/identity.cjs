@@ -89,6 +89,30 @@ test("personal workspaces, access rules, and persistent login sessions", async (
     return { workspace, cookie: header.split(";")[0], email };
   }
   await start();
+  for (const [path, fields, message] of [
+    ["/login", { email: "invalid", password }, "Enter a valid email address."],
+    [
+      "/register",
+      { name: "  ", email: "test@example.test", password },
+      "Enter a valid name.",
+    ],
+    [
+      "/register",
+      {
+        name: "Example",
+        email: "test@example.test",
+        password: "x".repeat(129),
+      },
+      "Use a password between 12 and 128 characters.",
+    ],
+  ]) {
+    const invalid = await request(path, { method: "POST", body: fields });
+    assert.equal(invalid.status, 400);
+    assert.match(invalid.headers.get("content-type"), /text\/html/);
+    const html = await invalid.text();
+    assert.ok(html.includes(message));
+    assert.ok(html.includes('action="' + path + '"'));
+  }
   const alice = await register("Alice"),
     bob = await register("Bob");
   assert.notEqual(alice.workspace, bob.workspace);

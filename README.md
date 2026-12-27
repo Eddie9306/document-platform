@@ -36,6 +36,8 @@ The seeded [public sample](http://127.0.0.1:3000/view/northline-preview) opens w
 
 One NestJS process renders EJS layouts for the workspace, authentication, and public document viewer. HTMX loads explorer results, dialogs and document tabs, and submits workspace mutations. Alpine manages conditional fields and local navigation. Tailwind builds the shared stylesheet. Inter, Lucide, Chart.js, PDF.js and browser libraries are served locally from installed packages.
 
+The identity module validates registration and login with separate DTOs and renders form errors through an EJS exception filter. It imports the shared Prisma module, which owns the database client and disconnects it on shutdown.
+
 Registration atomically creates the account, personal workspace, owner membership, and initial session. PostgreSQL stores password hashes (Argon2id) and session token digests. Sessions expire after seven days and logout revokes the current session. Every private workspace request resolves membership from the signed-in account. Account verification and password recovery are pending; the interface does not send email yet.
 
 Document metadata, share links, visitor analytics, invitations, and billing remain prototype data in a separate in-memory store for each workspace. Personal workspaces start empty. Restarting the app resets these simulated records while preserving accounts, memberships, workspace names, and login sessions. Every simulated upload uses the bundled original PDF.

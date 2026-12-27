@@ -15,8 +15,6 @@ import {
   Res,
 } from "@nestjs/common";
 import { Request, Response } from "express";
-import { randomUUID } from "node:crypto";
-import { field } from "./demo.service";
 
 import { REQUEST } from "@nestjs/core";
 import {
@@ -233,48 +231,24 @@ export class WorkspaceController {
   }
 
   @Post("folders")
-  addFolder(
-    @Req() r: Request,
-    @Res() res: Response,
-    @Body() b: Record<string, string>,
-  ) {
-    this.context(r);
-    if (b.parent) this.store.folder(b.parent);
-    const f = {
-      id: randomUUID(),
-      name: field(b.name, "folder name"),
-      parent: b.parent || "",
-    };
-    this.store.folders.push(f);
+  addFolder(@Res() res: Response, @Body() b: Record<string, string>) {
+    this.store.addFolder(b.name, b.parent);
     return this.done(res, "/documents", "Folder created");
   }
 
   @Patch("folders/:id")
   renameFolder(
-    @Req() r: Request,
     @Res() res: Response,
     @Param("id") id: string,
     @Body("name") name: string,
   ) {
-    this.context(r);
-    this.store.folder(id).name = field(name, "folder name");
+    this.store.renameFolder(id, name);
     return this.done(res, "/documents", "Folder renamed");
   }
 
   @Delete("folders/:id")
-  removeFolder(
-    @Req() r: Request,
-    @Res() res: Response,
-    @Param("id") id: string,
-  ) {
-    this.context(r);
-    this.store.folder(id);
-    if (
-      this.store.docs.some((d) => d.folder === id) ||
-      this.store.folders.some((f) => f.parent === id)
-    )
-      throw new BadRequestException("Empty this folder first.");
-    this.store.folders = this.store.folders.filter((f) => f.id !== id);
+  removeFolder(@Res() res: Response, @Param("id") id: string) {
+    this.store.removeFolder(id);
     return this.done(res, "/documents", "Folder removed");
   }
 

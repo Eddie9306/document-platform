@@ -1,41 +1,15 @@
-import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { NestExpressApplication } from "@nestjs/platform-express";
 import { NextFunction, Request, Response, static as serve } from "express";
 import { join } from "node:path";
 import "reflect-metadata";
-import { WorkspaceDemos } from "./workspace-demos.service";
-import { IdentityController } from "./identity/identity.controller";
-import { IdentityService } from "./identity/identity.service";
-import { WorkspaceGuard } from "./identity/workspace.guard";
 import { rateLimit } from "express-rate-limit";
-import { PublicController } from "./public.controller";
-import { WorkspaceController } from "./workspace.controller";
 
-@Module({
-  providers: [WorkspaceDemos, IdentityService],
-  exports: [WorkspaceDemos, IdentityService],
-})
-class DemoDataModule {}
-
-@Module({
-  imports: [DemoDataModule],
-  providers: [WorkspaceGuard],
-  controllers: [WorkspaceController],
-})
-class WorkspaceModule {}
-
-@Module({
-  imports: [DemoDataModule],
-  controllers: [IdentityController, PublicController],
-})
-class PublicModule {}
-
-@Module({ imports: [WorkspaceModule, PublicModule] })
-class AppModule {}
+import { AppModule } from "./app.module";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.enableShutdownHooks();
   app.setBaseViewsDir(join(process.cwd(), "views"));
   app.setViewEngine("ejs");
   app.useStaticAssets(join(process.cwd(), "public"));

@@ -4,14 +4,16 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  OnModuleDestroy,
   UnauthorizedException,
 } from "@nestjs/common";
-import { Prisma, PrismaClient, Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { hash, verify } from "@node-rs/argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { Request } from "express";
-import { field } from "../demo.service";
+import { field } from "../shared/field";
+
+import { PrismaService } from "../infrastructure/database/prisma.service";
+import type { LoginDto, RegisterDto } from "./dto/credentials.dto";
 
 export const sessionCookie = "folio_session";
 export const lifetime = 7 * 86400000;
@@ -53,24 +55,10 @@ function emailConflict(error: unknown): never {
 }
 
 @Injectable()
-export class IdentityService implements OnModuleDestroy {
-  private readonly db = new PrismaClient();
+export class IdentityService {
+  constructor(private readonly db: PrismaService) {}
   private readonly dummyHash = hash(randomBytes(32), hashOptions);
-  async onModuleDestroy() {
-    await this.db.$disconnect();
-  }
-  async register(body: Record<string, unknown>) {
-    const name = field(body.name, "name"),
-      email = emailAddress(body.email),
-      password = body.password;
-    if (
-      typeof password !== "string" ||
-      password.length < 12 ||
-      password.length > 128
-    )
-      throw new BadRequestException(
-        "Use a password between 12 and 128 characters.",
-      );
+  async register({ name, email, password }: RegisterDto) {
     const passwordHash = await hash(password, hashOptions),
       session = credentials();
     try {
@@ -97,8 +85,7 @@ export class IdentityService implements OnModuleDestroy {
       emailConflict(error);
     }
   }
-  async login(body: Record<string, unknown>) {
-    const email = emailAddress(body.email);
+  async login({ email, password }: LoginDto) {
     const user = await this.db.user.findUnique({
       where: { email },
       select: {
@@ -111,10 +98,7 @@ export class IdentityService implements OnModuleDestroy {
         },
       },
     });
-    const password = body.password;
     if (
-      typeof password !== "string" ||
-      password.length > 128 ||
       !(await verify(user?.passwordHash ?? (await this.dummyHash), password)) ||
       !user?.memberships.length
     )

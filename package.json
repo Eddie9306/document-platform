@@ -21,6 +21,8 @@
     "@prisma/client": "6.19.3",
     "alpinejs": "^3",
     "chart.js": "^4",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.4",
     "ejs": "^3",
     "express": "^5",
     "express-rate-limit": "^8.7.6",
