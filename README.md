@@ -2,17 +2,25 @@
 
 Folio is a local, interactive prototype of a B2B document-sharing workspace. The product name, cobalt identity, prices, and plan limits are working assumptions. Product scope and the proposed production architecture are in [the project context](docs/PROJECT_CONTEXT.md).
 
-## Run locally
+## Run with Docker Compose
 
-Use Node.js 22 and npm. Run these commands from the repository root.
+From the repository root, generate a PostgreSQL password once if you are starting a fresh checkout. Compose reads the git-ignored `.env` file.
 
 ```sh
-npm ci
-npm run build
-npm start
+test -f .env || (umask 077 && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env)
+docker compose up --build -d --wait
 ```
 
-Open [the demo workspace](http://127.0.0.1:3000/). The server binds to loopback by default. Set `PORT` to change its port. Build again after changing TypeScript or CSS. EJS templates and browser scripts are served from the working tree.
+Open [the demo workspace](http://127.0.0.1:3000/). Docker installs the locked dependencies, type-checks the project, builds TypeScript and Tailwind, runs the tests, and starts NestJS and PostgreSQL. Run the same Compose command after editing the source to rebuild the app.
+
+```sh
+docker compose ps
+docker compose logs -f app
+docker compose exec db psql -U folio -d folio
+docker compose down
+```
+
+Set `APP_PORT` or `POSTGRES_PORT` in `.env` to change the published ports. Both services bind to loopback on the host. Host database clients connect to `127.0.0.1:5433`, and Compose services can reach PostgreSQL at `db:5432`. The database and user are both named `folio`. The named volume preserves PostgreSQL data across container recreation. The prototype still serves its workspace from memory until the identity and persistence milestone.
 
 ## Demonstrate sharing
 
