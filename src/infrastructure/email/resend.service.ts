@@ -20,15 +20,50 @@ async function rejectionReason(response: Response) {
 export class ResendService {
   private readonly logger = new Logger(ResendService.name);
 
-  async sendVerification(email: string, token: string): Promise<boolean> {
+  sendVerification(email: string, token: string, change = false) {
+    return this.send(email, token, change ? "email change" : "verification");
+  }
+
+  sendReset(email: string, token: string) {
+    return this.send(email, token, "password recovery");
+  }
+
+  private async send(
+    email: string,
+    token: string,
+    kind: "verification" | "password recovery" | "email change",
+  ): Promise<boolean> {
+    const reset = kind === "password recovery";
+    const subject = reset
+      ? "Reset your Folio password"
+      : kind === "email change"
+        ? "Confirm your new Folio email address"
+        : "Verify your Folio email address";
+    const heading = reset ? "Reset your password" : "Verify your email address";
+    const instructions = reset
+      ? "Open the link below to choose a new password for your Folio account."
+      : kind === "email change"
+        ? "If you requested this change in Folio Settings, open the link and choose Verify email. This address will become the sign-in and recovery email for that account."
+        : "Open the link below, then choose Verify email to confirm this address for your Folio account.";
+    const expires = reset ? "30 minutes" : "24 hours";
     const key = process.env.RESEND_API_KEY;
     if (!key) return false;
     try {
-      const url = new URL("/verify-email", process.env.PUBLIC_APP_URL);
+      const url = new URL(
+        reset ? "/reset-password" : "/verify-email",
+        process.env.PUBLIC_APP_URL,
+      );
       url.searchParams.set("token", token);
       const html = await renderFile(
-        join(process.cwd(), "views/emails/verify-email.ejs"),
-        { verificationUrl: url.href },
+        join(process.cwd(), "views/emails/account-link.ejs"),
+        {
+          url: url.href,
+          subject,
+          heading,
+          instructions,
+          expires,
+          action: reset ? "Choose a new password" : "Verify email address",
+        },
       );
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -41,20 +76,23 @@ export class ResendService {
         body: JSON.stringify({
           from: process.env.EMAIL_FROM || "onboarding@resend.dev",
           to: [email],
-          subject: "Verify your Folio email address",
+          subject,
           html,
           text:
-            "Confirm your email address by opening the link and choosing Verify email. The link expires in 24 hours.\n\n" +
+            instructions +
+            " This link expires in " +
+            expires +
+            ".\n\n" +
             url.href,
         }),
       });
       if (!response.ok)
         this.logger.warn(
-          `Resend rejected verification email (HTTP ${response.status}). ${await rejectionReason(response)}`,
+          `Resend rejected ${kind} email (HTTP ${response.status}). ${await rejectionReason(response)}`,
         );
       return response.ok;
     } catch {
-      this.logger.warn("Unable to submit verification email to Resend.");
+      this.logger.warn(`Unable to submit ${kind} email to Resend.`);
       return false;
     }
   }

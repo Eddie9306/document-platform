@@ -43,7 +43,7 @@ async function bootstrap() {
     next();
   });
   app.use(
-    ["/login", "/register"],
+    ["/login", "/register", "/forgot-password", "/reset-password"],
     rateLimit({
       windowMs: 15 * 60 * 1000,
       limit: 30,

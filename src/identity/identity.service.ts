@@ -7,7 +7,8 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
-import { hash, verify } from "@node-rs/argon2";
+import { hashPassword } from "./password";
+import { verify } from "@node-rs/argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { Request } from "express";
 import { field } from "../shared/field";
@@ -19,7 +20,7 @@ import { EmailVerificationService } from "./email-verification.service";
 
 export const sessionCookie = "folio_session";
 export const lifetime = 7 * 86400000;
-const hashOptions = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
+
 const publicProfile = {
   id: true,
   email: true,
@@ -67,9 +68,9 @@ export class IdentityService {
     private readonly db: PrismaService,
     private readonly verification: EmailVerificationService,
   ) {}
-  private readonly dummyHash = hash(randomBytes(32), hashOptions);
+  private readonly dummyHash = hashPassword(randomBytes(32));
   async register({ name, email, password }: RegisterDto) {
-    const passwordHash = await hash(password, hashOptions),
+    const passwordHash = await hashPassword(password),
       session = credentials();
     try {
       const user = await this.db.user.create({
@@ -115,8 +116,14 @@ export class IdentityService {
     )
       throw new UnauthorizedException("Email or password is incorrect.");
     const session = credentials();
-    await this.db.session.create({
-      data: { ...session.data, userId: user.id },
+    await this.db.$transaction(async (tx) => {
+      // Serialize session creation with password changes after verifying the hash.
+      const matching = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE id = ${user.id}::uuid
+        AND "passwordHash" = ${user.passwordHash} FOR SHARE`;
+      if (!matching.length)
+        throw new UnauthorizedException("Email or password is incorrect.");
+      await tx.session.create({ data: { ...session.data, userId: user.id } });
     });
     return { token: session.token, workspace: user.memberships[0].workspaceId };
   }
@@ -125,7 +132,7 @@ export class IdentityService {
     if (!digest) return null;
     const session = await this.db.session.findFirst({
       where: { digest, expiresAt: { gt: new Date() } },
-      select: { user: { select: publicProfile } },
+      select: { user: { select: { ...publicProfile, pendingEmail: true } } },
     });
     return session?.user ?? null;
   }
@@ -188,24 +195,18 @@ export class IdentityService {
           throw new BadRequestException(
             "Enter your current password to change your email address.",
           );
+        return this.verification.requestChange(
+          access.user.id,
+          access.user.email,
+          account.passwordHash,
+          email,
+          name,
+        );
       }
-      try {
-        await this.db.user.update({
-          where: { id: access.user.id },
-          data:
-            email === access.user.email
-              ? { name }
-              : {
-                  name,
-                  email,
-                  emailVerifiedAt: null,
-                  verificationDigest: null,
-                  verificationIssuedAt: null,
-                },
-        });
-      } catch (error) {
-        emailConflict(error);
-      }
+      await this.db.user.update({
+        where: { id: access.user.id },
+        data: { name },
+      });
     }
   }
   manage(access: WorkspaceAccess) {

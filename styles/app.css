@@ -759,9 +759,10 @@ button.htmx-request {
 }
 .authlinks {
   display: flex;
-  align-items: center;
-  gap: 26px;
-  font-weight: 530;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 .auth,
 .viewer {
@@ -790,11 +791,6 @@ button.htmx-request {
 .auth main > small {
   display: block;
   margin-top: 22px;
-}
-.authlinks {
-  justify-content: space-between;
-  font-size: 13px;
-  color: var(--blue);
 }
 .viewer > header {
   background: white;

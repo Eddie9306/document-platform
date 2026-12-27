@@ -13,7 +13,13 @@ import { Request, Response } from "express";
 import { IdentityService, lifetime, sessionCookie } from "./identity.service";
 
 import { AuthFormFilter } from "./auth-form.filter";
-import { LoginDto, RegisterDto } from "./dto/credentials.dto";
+import { PasswordRecoveryService } from "./password-recovery.service";
+import {
+  EmailDto,
+  LoginDto,
+  RegisterDto,
+  ResetPasswordDto,
+} from "./dto/credentials.dto";
 
 import { EmailVerificationService } from "./email-verification.service";
 
@@ -26,6 +32,7 @@ const credentialsPipe = new ValidationPipe({
 export class IdentityController {
   constructor(
     private readonly identity: IdentityService,
+    private readonly recovery: PasswordRecoveryService,
     private readonly verification: EmailVerificationService,
   ) {}
   @Get(["", "app"])
@@ -33,10 +40,46 @@ export class IdentityController {
     const workspace = await this.identity.home(req);
     return res.redirect(workspace ? "/app/" + workspace : "/login");
   }
-  @Get(["login", "register", "forgot-password", "reset-password"])
+  @Get(["login", "register", "forgot-password"])
   form(@Req() req: Request, @Res() res: Response) {
-    return res.render("layouts/auth", { mode: req.path.slice(1), error: "" });
+    return res.render("layouts/auth", {
+      mode: req.path.slice(1),
+      error: "",
+      resetComplete: req.path === "/login" && req.query.reset === "success",
+    });
   }
+  @Post("forgot-password")
+  @UseFilters(AuthFormFilter)
+  forgot(@Body(credentialsPipe) body: EmailDto, @Res() res: Response) {
+    this.recovery.request(body.email);
+    return res.render("layouts/auth", {
+      mode: "forgot-password",
+      submitted: true,
+    });
+  }
+
+  @Get("reset-password")
+  async resetForm(@Query("token") token: unknown, @Res() res: Response) {
+    const valid = await this.recovery.valid(token);
+    return res.status(valid ? 200 : 400).render("layouts/auth", {
+      mode: "reset-password",
+      token: valid ? token : "",
+    });
+  }
+
+  @Post("reset-password")
+  @UseFilters(AuthFormFilter)
+  async reset(
+    @Body(credentialsPipe) body: ResetPasswordDto,
+    @Res() res: Response,
+  ) {
+    if (await this.recovery.reset(body.token, body.password))
+      return res.redirect(303, "/login?reset=success");
+    return res
+      .status(400)
+      .render("layouts/auth", { mode: "reset-password", token: "" });
+  }
+
   @Get("verify-email")
   verificationPage(@Query("token") token: unknown, @Res() res: Response) {
     const valid = typeof token === "string" && /^[0-9a-f]{64}$/.test(token);
@@ -61,7 +104,11 @@ export class IdentityController {
     if (!user) return res.redirect(303, "/login");
     const workspace = await this.identity.home(req);
     if (!workspace) return res.redirect(303, "/app");
-    const notice = await this.verification.send(user.id, user.email);
+    const notice = await this.verification.send(
+      user.id,
+      user.email,
+      user.pendingEmail,
+    );
     return res.redirect(
       303,
       "/app/" + workspace + "/settings?notice=" + encodeURIComponent(notice),

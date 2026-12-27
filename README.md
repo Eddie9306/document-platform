@@ -22,7 +22,7 @@ docker compose down
 
 Set `APP_PORT` or `POSTGRES_PORT` in `.env` to change the published ports. Both services bind to loopback on the host. Host database clients connect to `127.0.0.1:5433`, and Compose services can reach PostgreSQL at `db:5432`. The database and user are both named `folio`. The named volume preserves PostgreSQL data across container recreation. The app applies committed Prisma migrations on startup. The Compose password generated above is URL-safe. Compose enables HTTP cookies on loopback for local development. Use HTTPS and secure cookies when deploying elsewhere.
 
-## Verification email with Resend
+## Account emails with Resend
 
 Create a [sending API key](https://resend.com/api-keys) and add it to the local, git-ignored `.env`. Docker Compose passes the key to the app at runtime. Example values:
 
@@ -34,7 +34,7 @@ PUBLIC_APP_URL=http://127.0.0.1:3000
 
 Run `docker compose up -d --build --wait app` after changing the configuration. Register using the email address associated with your Resend account, or open **Settings → Send verification email** for an existing account. Open the message on the machine running Folio and confirm the link. Settings will show **Email verified**. To send to other recipients, [verify a sending domain](https://resend.com/domains) and set `EMAIL_FROM` to an address on that domain. See [Resend's test sender restrictions](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain).
 
-Links use the configured public URL, expire after 24 hours, and are consumed by a confirmation POST. Resending replaces the previous link and is available once per minute. Changing the account email clears verification. Account access remains available during email setup or a delivery failure. For testing from a different device, configure a trusted HTTPS URL that reaches this app.
+Links use the configured public URL, expire after 24 hours, and are consumed by a confirmation POST. Resending replaces the previous link and is available once per minute. Changing the account email requires the current password and confirmation from the new inbox. Sign-in and password recovery use the current address until confirmation. Account access remains available during email setup or a delivery failure. For testing from a different device, configure a trusted HTTPS URL that reaches this app.
 
 ## Demonstrate sharing
 
@@ -52,7 +52,7 @@ One NestJS process renders EJS layouts for the workspace, authentication, and pu
 
 The identity module validates registration and login with separate DTOs and renders form errors through an EJS exception filter. It imports the shared Prisma module, which owns the database client and disconnects it on shutdown.
 
-Registration atomically creates the account, personal workspace, owner membership, and initial session. PostgreSQL stores password hashes (Argon2id) and session token digests. Sessions expire after seven days and logout revokes the current session. Every private workspace request resolves membership from the signed-in account. Email verification uses Resend. Password recovery is pending.
+Registration atomically creates the account, personal workspace, owner membership, and initial session. PostgreSQL stores password hashes (Argon2id) and session token digests. Sessions expire after seven days and logout revokes the current session. Every private workspace request resolves membership from the signed-in account. Email verification uses Resend. From **Log in → Forgot password?**, users can request a single-use link valid for 30 minutes. Resetting the password revokes all sessions for that account. Requests are limited to one email per account per minute. Delivery runs in the app process; if it restarts before sending, request another link.
 
 Document metadata, share links, visitor analytics, invitations, and billing remain prototype data in a separate in-memory store for each workspace. Personal workspaces start empty. Restarting the app resets these simulated records while preserving accounts, memberships, workspace names, and login sessions. Every simulated upload uses the bundled original PDF.
 

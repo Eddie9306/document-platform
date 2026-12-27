@@ -149,7 +149,7 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 ## 9. Implementation sequence and initial task
 0. Install optional OpenAI frontend-skill in Codex if available; Figma MCP optional. Neither is a dependency of the product.
 1. Prototype: design system, original visual design, actual EJS pages/layouts/partials, sample data, HTMX and Alpine interactions. Build and run locally, inspect desktop/mobile. No real auth/storage/database/billing yet. Simulate the end-to-end journey: upload -> share -> visitor access -> analytics.
-2. Implemented vertical slice: registration, login/logout, PostgreSQL sessions, workspace membership and authorization via Prisma. Verification emails use Resend with single-use confirmation links. Password recovery follows this slice.
+2. Implemented vertical slice: registration, login/logout, PostgreSQL sessions, workspace membership and authorization via Prisma. Verification emails use Resend with single-use confirmation links. A requested email change takes effect only after confirmation from the new inbox. Password recovery uses single-use email links and revokes existing sessions on success.
 3. Document upload/validation, folders, private storage.
 4. Share links and viewer/session access.
 5. Analytics ingestion, aggregations, notifications.

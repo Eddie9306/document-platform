@@ -1,10 +1,11 @@
-<% const titles = {login:'Welcome back',register:'Create your workspace','forgot-password':'Password recovery','reset-password':'Password recovery','verify-email':'Email verification'}; %>
+<% const titles = {login:'Welcome back',register:'Create your workspace','forgot-password':'Password recovery','reset-password':'Choose a new password','verify-email':'Email verification'}; %>
 <%- include('../components/head', {title:titles[mode]}) %>
 <body class="auth">
   <header><%- include('../components/brand', {href:'/'}) %></header>
   <main>
     <h1><%= titles[mode] %></h1>
     <% if (mode === 'login' || mode === 'register') { %>
+      <% if (locals.resetComplete) { %><p role="status">Password updated. Log in with your new password.</p><% } %>
       <% if (error) { %><p role="alert"><%= error %></p><% } %>
       <form method="post" action="/<%= mode %>">
         <% if (mode === 'register') { %>
@@ -15,7 +16,14 @@
         <% if (mode === 'register') { %><small>Use at least 12 characters.</small><% } %>
         <button class="btn primary"><%= mode === 'register' ? 'Create workspace' : 'Log in' %></button>
       </form>
-      <a class="textlink" href="<%= mode === 'login' ? '/register' : '/login' %>"><%= mode === 'login' ? 'Create an account' : 'Back to login' %></a>
+      <% if (mode === 'login') { %>
+        <nav class="authlinks" aria-label="Account options">
+          <a class="textlink" href="/forgot-password">Forgot password?</a>
+          <a class="textlink" href="/register">Create an account</a>
+        </nav>
+      <% } else { %>
+        <a class="textlink" href="/login">Back to login</a>
+      <% } %>
     <% } else if (mode === 'verify-email') { %>
       <% if (status === 'confirm') { %>
         <form action="/verify-email" method="post">
@@ -26,8 +34,30 @@
         <p role="status"><%= status === 'verified' ? 'Your email address is verified.' : 'This link is invalid or expired. Request a new email from Settings.' %></p>
         <a class="textlink" href="/app">Open Folio</a>
       <% } %>
-    <% } else { %>
-      <p>This feature is planned for the next identity update.</p>
+    <% } else if (mode === 'forgot-password') { %>
+      <% if (locals.submitted) { %>
+        <p role="status">If an account uses that email address, you’ll receive a link to reset your password.</p>
+      <% } else { %>
+        <% if (locals.error) { %><p role="alert"><%= error %></p><% } %>
+        <form action="/forgot-password" method="post">
+          <label>Email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+          <button class="btn primary">Send reset link</button>
+        </form>
+      <% } %>
+      <a class="textlink" href="/login">Back to login</a>
+    <% } else if (mode === 'reset-password') { %>
+      <% if (token) { %>
+        <% if (locals.error) { %><p role="alert"><%= error %></p><% } %>
+        <form action="/reset-password" method="post">
+          <input type="hidden" name="token" value="<%= token %>">
+          <label>New password<input type="password" name="password" minlength="12" maxlength="128" required autocomplete="new-password" aria-describedby="password-hint"></label>
+          <small id="password-hint">Use at least 12 characters. Changing your password signs you out on all devices.</small>
+          <button class="btn primary">Save new password</button>
+        </form>
+      <% } else { %>
+        <p role="alert">This link is invalid or expired.</p>
+        <a class="textlink" href="/forgot-password">Request a new link</a>
+      <% } %>
       <a class="textlink" href="/login">Back to login</a>
     <% } %>
   </main>

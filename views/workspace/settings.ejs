@@ -79,7 +79,12 @@
 <% } else { %>
   <section class="panel formpanel">
     <h2>Personal profile</h2>
-    <% if (access.user.emailVerifiedAt) { %>
+    <% if (access.user.pendingEmail) { %>
+      <form action="/verify-email/resend" method="post">
+        <p>Email change pending for <strong><%= access.user.pendingEmail %></strong>. Until you confirm that address, use <%= access.user.email %> to sign in.</p>
+        <button class="btn">Resend confirmation email</button>
+      </form>
+    <% } else if (access.user.emailVerifiedAt) { %>
       <p>Email verified</p>
     <% } else { %>
       <form action="/verify-email/resend" method="post">

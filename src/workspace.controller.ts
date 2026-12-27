@@ -300,8 +300,8 @@ export class WorkspaceController {
     @Body() b: Record<string, string>,
   ) {
     this.context(r);
-    await this.identity.settings(this.access, b);
-    return this.done(res, "/settings", "Changes saved");
+    const notice = await this.identity.settings(this.access, b);
+    return this.done(res, "/settings", notice ?? "Changes saved");
   }
 
   @Post("invitations")

@@ -207,26 +207,87 @@ test("personal workspaces, access rules, and persistent login sessions", async (
   ).searchParams.get("token");
   await request("/verify-email/resend", { method: "POST", cookie: bob.cookie });
   assert.equal(messages.length, 3);
-  const changed = await request(bob.workspace + "/settings", {
-    method: "PATCH",
-    cookie: bob.cookie,
-    body: {
-      name: "Bob",
-      email: "bob-updated@example.test",
-      currentPassword: password,
-    },
-  });
-  assert.equal(changed.status, 200);
-  bob.email = "bob-updated@example.test";
+  const confirmEmail = (token) =>
+    request("/verify-email", { method: "POST", body: { token } });
+  assert.equal((await confirmEmail(newestBobToken)).status, 200);
+  const newEmail = "bob-updated@example.test";
+  const profileChange = (email, currentPassword) =>
+    request(bob.workspace + "/settings", {
+      method: "PATCH",
+      cookie: bob.cookie,
+      body: { name: "Bob", email, currentPassword },
+    });
+  assert.equal((await profileChange(newEmail, "wrong")).status, 400);
+  assert.equal((await profileChange(alice.email, password)).status, 409);
+  assert.equal((await profileChange(newEmail, password)).status, 200);
+  assert.equal(messages.length, 4);
+  const changeMessage = messages.at(-1);
+  assert.deepEqual(changeMessage.to, [newEmail]);
+  assert.match(changeMessage.subject, /new Folio email/);
+  const confirmLink = new URL(changeMessage.text.split("\n").at(-1));
   assert.equal(
-    (
-      await request("/verify-email", {
-        method: "POST",
-        body: { token: newestBobToken },
-      })
-    ).status,
+    (await request(confirmLink.pathname + confirmLink.search)).status,
+    200,
+  );
+  const pending = await db.user.findUniqueOrThrow({
+    where: { email: bob.email.toLowerCase() },
+  });
+  assert.equal(pending.pendingEmail, newEmail);
+  assert.ok(pending.emailVerifiedAt);
+  assert.match(
+    await (
+      await request(bob.workspace + "/settings", { cookie: bob.cookie })
+    ).text(),
+    /Resend confirmation email/,
+  );
+  const tryLogin = (email) =>
+    request("/login", { method: "POST", body: { email, password } });
+  assert.equal((await tryLogin(bob.email)).status, 303);
+  assert.equal((await tryLogin(newEmail)).status, 401);
+  const resendChange = () =>
+    request("/verify-email/resend", { method: "POST", cookie: bob.cookie });
+  await resendChange();
+  assert.equal(messages.length, 4);
+  await db.user.update({
+    where: { id: pending.id },
+    data: { verificationIssuedAt: new Date(0) },
+  });
+  const stale = confirmLink.searchParams.get("token");
+  assert.equal((await confirmEmail(stale)).status, 400);
+  await resendChange();
+  assert.equal(messages.length, 5);
+  assert.deepEqual(messages.at(-1).to, [newEmail]);
+  const freshToken = new URL(
+    messages.at(-1).text.split("\n").at(-1),
+  ).searchParams.get("token");
+  assert.equal((await confirmEmail(stale)).status, 400);
+  await request("/forgot-password", {
+    method: "POST",
+    body: { email: bob.email },
+  });
+  for (let i = 0; i < 100 && messages.length < 6; i++) await delay(25);
+  assert.equal(messages.length, 6);
+  assert.deepEqual(messages.at(-1).to, [bob.email.toLowerCase()]);
+  const oldRecovery = new URL(messages.at(-1).text.split("\n").at(-1));
+  assert.equal(
+    (await request(oldRecovery.pathname + oldRecovery.search)).status,
+    200,
+  );
+  assert.equal((await confirmEmail(freshToken)).status, 200);
+  assert.equal(
+    (await request(oldRecovery.pathname + oldRecovery.search)).status,
     400,
   );
+  assert.equal((await confirmEmail(freshToken)).status, 400);
+  assert.equal((await tryLogin(bob.email)).status, 401);
+  assert.equal((await tryLogin(newEmail)).status, 303);
+  const updated = await db.user.findUniqueOrThrow({
+    where: { id: pending.id },
+  });
+  assert.equal(updated.pendingEmail, null);
+  assert.equal(updated.email, newEmail);
+  assert.ok(updated.emailVerifiedAt);
+  bob.email = newEmail;
   assert.notEqual(alice.workspace, bob.workspace);
   const own = (path, options = {}) =>
     request(alice.workspace + path, { cookie: alice.cookie, ...options });
@@ -373,5 +434,82 @@ test("personal workspaces, access rules, and persistent login sessions", async (
       })
     ).headers.get("location"),
     alice.workspace,
+  );
+
+  const post = (path, body) => request(path, { method: "POST", body });
+  const forgot = (email) => post("/forgot-password", { email });
+  assert.match(
+    await (await request("/login")).text(),
+    /href="\/forgot-password"/,
+  );
+  assert.match(
+    await (await request("/forgot-password")).text(),
+    /Send reset link/,
+  );
+  const unknown = await forgot("unknown@example.test");
+  const known = await forgot(bob.email);
+  assert.equal(unknown.status, known.status);
+  assert.equal(await unknown.text(), await known.text());
+
+  async function resetMessage(count) {
+    for (let i = 0; i < 100 && messages.length < count; i++) await delay(25);
+    assert.equal(messages.length, count);
+    const message = messages.at(-1);
+    assert.deepEqual(message.to, [bob.email]);
+    assert.match(message.html, /30 minutes/);
+    const url = new URL(message.text.split("\n").at(-1));
+    assert.equal(url.origin, origin);
+    assert.equal(url.pathname, "/reset-password");
+    assert.ok(message.html.includes('href="' + url.href + '"'));
+    return url;
+  }
+  const first = await resetMessage(7);
+  const newPassword = randomUUID();
+  const reset = (url, candidate) =>
+    post(url.pathname, {
+      token: url.searchParams.get("token"),
+      password: candidate,
+    });
+  await forgot(bob.email);
+  assert.equal((await request(first.pathname + first.search)).status, 200);
+  await db.user.update({
+    where: { id: bobUser.id },
+    data: { resetIssuedAt: new Date(Date.now() - 31 * 60_000) },
+  });
+  assert.equal((await request(first.pathname + first.search)).status, 400);
+  assert.equal((await reset(first, newPassword)).status, 400);
+  await forgot(bob.email);
+  const fresh = await resetMessage(8);
+  const form = await request(fresh.pathname + fresh.search);
+  assert.match(await form.text(), /autocomplete="new-password"/);
+  const weak = await reset(fresh, "short");
+  assert.equal(weak.status, 400);
+  assert.ok((await weak.text()).includes(fresh.searchParams.get("token")));
+  const login = (email, candidate) =>
+    post("/login", { email, password: candidate });
+  const secondSession = (await login(bob.email, password)).headers
+    .get("set-cookie")
+    .split(";")[0];
+  const attempts = await Promise.all([
+    reset(fresh, newPassword),
+    reset(fresh, newPassword),
+  ]);
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [303, 400]);
+  const success = attempts.find((r) => r.status === 303);
+  assert.equal(success.headers.get("set-cookie"), null);
+  assert.match(
+    await (await request(success.headers.get("location"))).text(),
+    /Password updated/,
+  );
+  assert.equal((await request(fresh.pathname + fresh.search)).status, 400);
+  for (const cookie of [bob.cookie, secondSession])
+    assert.equal(
+      (await request("/app", { cookie })).headers.get("location"),
+      "/login",
+    );
+  assert.equal((await login(bob.email, password)).status, 401);
+  assert.equal(
+    (await login(bob.email, newPassword)).headers.get("location"),
+    bob.workspace,
   );
 });

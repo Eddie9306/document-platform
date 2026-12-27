@@ -1,7 +1,7 @@
 import { Transform } from "class-transformer";
 import { IsString, Length, Matches, MaxLength } from "class-validator";
 
-class EmailDto {
+export class EmailDto {
   @Transform(({ value }) =>
     typeof value === "string" ? value.trim().toLowerCase() : value,
   )
@@ -22,6 +22,14 @@ export class RegisterDto extends EmailDto {
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @Length(1, 100, { message: "Enter a valid name." })
   name!: string;
+
+  @Length(12, 128, { message: "Use a password between 12 and 128 characters." })
+  password!: string;
+}
+
+export class ResetPasswordDto {
+  @Matches(/^[0-9a-f]{64}$/, { message: "This link is invalid or expired." })
+  token!: string;
 
   @Length(12, 128, { message: "Use a password between 12 and 128 characters." })
   password!: string;
