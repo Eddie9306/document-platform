@@ -48,4 +48,6 @@ npm run build
 npm test
 ```
 
-The lint command checks TypeScript with strict compiler settings. Tests exercise document mutation, gated links, analytics, expiration, and revocation against the built demo service.
+Run `npm run lint` to check server and browser code, tests, scripts, CSS, JSON, YAML, Markdown, EJS template syntax, and strict TypeScript types. The NestJS rules check route parameters, duplicate decorators, and factory injection. Prettier remains available through `npm run format:check`.
+
+Docker runs the same lint command during the build. To verify the Dockerfile and Compose configuration independently, run `docker build --check .` and `docker compose config --quiet`. Tests exercise document mutation, gated links, analytics, expiration, and revocation against the built demo service.

@@ -37,7 +37,9 @@ async function draw() {
     job.cancel();
     try {
       await job.promise;
-    } catch {}
+    } catch (error) {
+      if (error.name !== "RenderingCancelledException") throw error;
+    }
   }
   const p = await pdf.getPage(page);
   if (token !== version) return;

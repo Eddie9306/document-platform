@@ -68,7 +68,9 @@ document.addEventListener("htmx:responseError", (event) => {
   let message = "The request could not be completed.";
   try {
     message = JSON.parse(event.detail.xhr.responseText).message || message;
-  } catch {}
+  } catch {
+    // Keep the fallback message when the server returns a non-JSON response.
+  }
   const form = document.querySelector("dialog form");
   if (form) {
     let error = form.querySelector("[role=alert]");

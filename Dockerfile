@@ -1,10 +1,12 @@
-FROM node:22-bookworm-slim AS base
+FROM node:26.15.1-bookworm-slim AS base
 WORKDIR /app
 
 FROM base AS build
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY tsconfig.json tailwind.config.js ./
+COPY tsconfig.json tailwind.config.js eslint.config.mjs compose.yaml README.md AGENTS.md ./
+COPY docs ./docs
+COPY scripts ./scripts
 COPY src ./src
 COPY styles ./styles
 COPY views ./views
