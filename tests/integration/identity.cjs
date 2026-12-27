@@ -5,6 +5,7 @@ const { randomUUID } = require("node:crypto");
 const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createServer } = require("node:net");
+const http = require("node:http");
 const { setTimeout: delay } = require("node:timers/promises");
 const { PrismaClient } = require("@prisma/client");
 
@@ -46,11 +47,41 @@ test("personal workspaces, access rules, and persistent login sessions", async (
     env,
     stdio: "pipe",
   });
+  // Capture provider requests on loopback; the child process never uses a real sending key.
+  const messages = [];
+  const capture = http
+    .createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      messages.push(JSON.parse(body));
+      res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end('{"id":"test-message"}');
+    })
+    .listen(0, "127.0.0.1");
+  await once(capture, "listening");
+  t.after(() => new Promise((resolve) => capture.close(resolve)));
+  const mockUrl = "http://127.0.0.1:" + capture.address().port;
+  const mockModule =
+    "const original=globalThis.fetch;globalThis.fetch=(url,opts)=>original(url==='https://api.resend.com/emails'?" +
+    JSON.stringify(mockUrl) +
+    ":url,opts);";
+  env.RESEND_API_KEY = "test-only";
+  env.PUBLIC_APP_URL = origin;
+  env.EMAIL_FROM = "onboarding@resend.dev";
   async function start() {
-    server = spawn(process.execPath, ["dist/main.js"], {
-      env: { ...env, PORT: String(port) },
-      stdio: ["ignore", "ignore", "inherit"],
-    });
+    server = spawn(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(mockModule),
+        "dist/main.js",
+      ],
+      {
+        env: { ...env, PORT: String(port) },
+        stdio: ["ignore", "ignore", "inherit"],
+      },
+    );
     for (let i = 0; i < 100; i++) {
       if (server.exitCode !== null) throw Error("Test server stopped");
       if (
@@ -84,7 +115,7 @@ test("personal workspaces, access rules, and persistent login sessions", async (
     assert.equal(res.status, 303);
     const header = res.headers.get("set-cookie");
     assert.match(header, /HttpOnly/i);
-    const workspace = res.headers.get("location");
+    const workspace = new URL(res.headers.get("location"), origin).pathname;
     assert.match(workspace, /^\/app\/[a-f0-9-]{36}$/);
     return { workspace, cookie: header.split(";")[0], email };
   }
@@ -115,6 +146,87 @@ test("personal workspaces, access rules, and persistent login sessions", async (
   }
   const alice = await register("Alice"),
     bob = await register("Bob");
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[0].to, [alice.email.toLowerCase()]);
+  const link = new URL(messages[0].text.split("\n").at(-1));
+  assert.equal(link.origin, origin);
+  assert.match(messages[0].html, /Verify your email address/);
+  assert.deepEqual(
+    [...messages[0].html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
+    [link.href, link.href],
+  );
+  assert.equal((await request(link.pathname + link.search)).status, 200);
+  const account = () =>
+    db.user.findUniqueOrThrow({ where: { email: alice.email.toLowerCase() } });
+  assert.equal((await account()).emailVerifiedAt, null);
+  const confirm = () =>
+    request("/verify-email", {
+      method: "POST",
+      body: { token: link.searchParams.get("token") },
+    });
+  assert.equal((await confirm()).status, 200);
+  assert.ok((await account()).emailVerifiedAt);
+  assert.equal((await confirm()).status, 400);
+  const bobToken = new URL(
+    messages[1].text.split("\n").at(-1),
+  ).searchParams.get("token");
+  await db.user.update({
+    where: { email: bob.email.toLowerCase() },
+    data: { verificationIssuedAt: new Date(0) },
+  });
+  assert.equal(
+    (
+      await request("/verify-email", {
+        method: "POST",
+        body: { token: bobToken },
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await request("/verify-email/resend", {
+        method: "POST",
+        cookie: bob.cookie,
+      })
+    ).status,
+    303,
+  );
+  assert.equal(messages.length, 3);
+  assert.equal(
+    (
+      await request("/verify-email", {
+        method: "POST",
+        body: { token: bobToken },
+      })
+    ).status,
+    400,
+  );
+  const newestBobToken = new URL(
+    messages[2].text.split("\n").at(-1),
+  ).searchParams.get("token");
+  await request("/verify-email/resend", { method: "POST", cookie: bob.cookie });
+  assert.equal(messages.length, 3);
+  const changed = await request(bob.workspace + "/settings", {
+    method: "PATCH",
+    cookie: bob.cookie,
+    body: {
+      name: "Bob",
+      email: "bob-updated@example.test",
+      currentPassword: password,
+    },
+  });
+  assert.equal(changed.status, 200);
+  bob.email = "bob-updated@example.test";
+  assert.equal(
+    (
+      await request("/verify-email", {
+        method: "POST",
+        body: { token: newestBobToken },
+      })
+    ).status,
+    400,
+  );
   assert.notEqual(alice.workspace, bob.workspace);
   const own = (path, options = {}) =>
     request(alice.workspace + path, { cookie: alice.cookie, ...options });

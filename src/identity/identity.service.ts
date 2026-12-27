@@ -15,10 +15,17 @@ import { field } from "../shared/field";
 import { PrismaService } from "../infrastructure/database/prisma.service";
 import type { LoginDto, RegisterDto } from "./dto/credentials.dto";
 
+import { EmailVerificationService } from "./email-verification.service";
+
 export const sessionCookie = "folio_session";
 export const lifetime = 7 * 86400000;
 const hashOptions = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
-const publicProfile = { id: true, email: true, name: true } as const;
+const publicProfile = {
+  id: true,
+  email: true,
+  name: true,
+  emailVerifiedAt: true,
+} as const;
 
 function emailAddress(value: unknown) {
   const email = field(value, "email address", 254).toLowerCase();
@@ -56,7 +63,10 @@ function emailConflict(error: unknown): never {
 
 @Injectable()
 export class IdentityService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly verification: EmailVerificationService,
+  ) {}
   private readonly dummyHash = hash(randomBytes(32), hashOptions);
   async register({ name, email, password }: RegisterDto) {
     const passwordHash = await hash(password, hashOptions),
@@ -75,11 +85,12 @@ export class IdentityService {
             },
           },
         },
-        select: { memberships: { select: { workspaceId: true } } },
+        select: { id: true, memberships: { select: { workspaceId: true } } },
       });
       return {
         token: session.token,
         workspace: user.memberships[0].workspaceId,
+        notice: await this.verification.send(user.id, email),
       };
     } catch (error) {
       emailConflict(error);
@@ -181,7 +192,16 @@ export class IdentityService {
       try {
         await this.db.user.update({
           where: { id: access.user.id },
-          data: { name, email },
+          data:
+            email === access.user.email
+              ? { name }
+              : {
+                  name,
+                  email,
+                  emailVerifiedAt: null,
+                  verificationDigest: null,
+                  verificationIssuedAt: null,
+                },
         });
       } catch (error) {
         emailConflict(error);

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Post,
+  Query,
   Req,
   Res,
   UseFilters,
@@ -14,6 +15,8 @@ import { IdentityService, lifetime, sessionCookie } from "./identity.service";
 import { AuthFormFilter } from "./auth-form.filter";
 import { LoginDto, RegisterDto } from "./dto/credentials.dto";
 
+import { EmailVerificationService } from "./email-verification.service";
+
 const credentialsPipe = new ValidationPipe({
   transform: true,
   whitelist: true,
@@ -21,21 +24,48 @@ const credentialsPipe = new ValidationPipe({
 
 @Controller()
 export class IdentityController {
-  constructor(private readonly identity: IdentityService) {}
+  constructor(
+    private readonly identity: IdentityService,
+    private readonly verification: EmailVerificationService,
+  ) {}
   @Get(["", "app"])
   async home(@Req() req: Request, @Res() res: Response) {
     const workspace = await this.identity.home(req);
     return res.redirect(workspace ? "/app/" + workspace : "/login");
   }
-  @Get([
-    "login",
-    "register",
-    "forgot-password",
-    "reset-password",
-    "verify-email",
-  ])
+  @Get(["login", "register", "forgot-password", "reset-password"])
   form(@Req() req: Request, @Res() res: Response) {
     return res.render("layouts/auth", { mode: req.path.slice(1), error: "" });
+  }
+  @Get("verify-email")
+  verificationPage(@Query("token") token: unknown, @Res() res: Response) {
+    const valid = typeof token === "string" && /^[0-9a-f]{64}$/.test(token);
+    return res.status(valid ? 200 : 400).render("layouts/auth", {
+      mode: "verify-email",
+      token: valid ? token : "",
+      status: valid ? "confirm" : "invalid",
+    });
+  }
+  @Post("verify-email")
+  async verify(@Body("token") token: unknown, @Res() res: Response) {
+    const verified = await this.verification.confirm(token);
+    return res.status(verified ? 200 : 400).render("layouts/auth", {
+      mode: "verify-email",
+      token: "",
+      status: verified ? "verified" : "invalid",
+    });
+  }
+  @Post("verify-email/resend")
+  async resend(@Req() req: Request, @Res() res: Response) {
+    const user = await this.identity.user(req);
+    if (!user) return res.redirect(303, "/login");
+    const workspace = await this.identity.home(req);
+    if (!workspace) return res.redirect(303, "/app");
+    const notice = await this.verification.send(user.id, user.email);
+    return res.redirect(
+      303,
+      "/app/" + workspace + "/settings?notice=" + encodeURIComponent(notice),
+    );
   }
   @Post("login")
   @UseFilters(AuthFormFilter)
@@ -54,7 +84,7 @@ export class IdentityController {
 
   private startSession(
     res: Response,
-    session: { token: string; workspace: string },
+    session: { token: string; workspace: string; notice?: string },
   ) {
     res.cookie(sessionCookie, session.token, {
       httpOnly: true,
@@ -63,7 +93,12 @@ export class IdentityController {
       maxAge: lifetime,
       path: "/",
     });
-    return res.redirect(303, "/app/" + session.workspace);
+    return res.redirect(
+      303,
+      "/app/" +
+        session.workspace +
+        (session.notice ? "?notice=" + encodeURIComponent(session.notice) : ""),
+    );
   }
   @Post("logout")
   async logout(@Req() req: Request, @Res() res: Response) {

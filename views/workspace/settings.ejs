@@ -79,6 +79,14 @@
 <% } else { %>
   <section class="panel formpanel">
     <h2>Personal profile</h2>
+    <% if (access.user.emailVerifiedAt) { %>
+      <p>Email verified</p>
+    <% } else { %>
+      <form action="/verify-email/resend" method="post">
+        <p>Email verification pending for <%= access.user.email %>.</p>
+        <button class="btn">Send verification email</button>
+      </form>
+    <% } %>
     <form hx-patch="<%= base %>/settings">
       <label>Full name
         <input

@@ -22,6 +22,20 @@ docker compose down
 
 Set `APP_PORT` or `POSTGRES_PORT` in `.env` to change the published ports. Both services bind to loopback on the host. Host database clients connect to `127.0.0.1:5433`, and Compose services can reach PostgreSQL at `db:5432`. The database and user are both named `folio`. The named volume preserves PostgreSQL data across container recreation. The app applies committed Prisma migrations on startup. The Compose password generated above is URL-safe. Compose enables HTTP cookies on loopback for local development. Use HTTPS and secure cookies when deploying elsewhere.
 
+## Verification email with Resend
+
+Create a [sending API key](https://resend.com/api-keys) and add it to the local, git-ignored `.env`. Docker Compose passes the key to the app at runtime. Example values:
+
+```dotenv
+RESEND_API_KEY=your-sending-key
+EMAIL_FROM=onboarding@resend.dev
+PUBLIC_APP_URL=http://127.0.0.1:3000
+```
+
+Run `docker compose up -d --build --wait app` after changing the configuration. Register using the email address associated with your Resend account, or open **Settings → Send verification email** for an existing account. Open the message on the machine running Folio and confirm the link. Settings will show **Email verified**. To send to other recipients, [verify a sending domain](https://resend.com/domains) and set `EMAIL_FROM` to an address on that domain. See [Resend's test sender restrictions](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain).
+
+Links use the configured public URL, expire after 24 hours, and are consumed by a confirmation POST. Resending replaces the previous link and is available once per minute. Changing the account email clears verification. Account access remains available during email setup or a delivery failure. For testing from a different device, configure a trusted HTTPS URL that reaches this app.
+
 ## Demonstrate sharing
 
 1. Register an account or log in, enter your personal workspace and open **Documents → Upload document**. Name the bundled sample and choose **Add sample PDF**.
@@ -38,11 +52,11 @@ One NestJS process renders EJS layouts for the workspace, authentication, and pu
 
 The identity module validates registration and login with separate DTOs and renders form errors through an EJS exception filter. It imports the shared Prisma module, which owns the database client and disconnects it on shutdown.
 
-Registration atomically creates the account, personal workspace, owner membership, and initial session. PostgreSQL stores password hashes (Argon2id) and session token digests. Sessions expire after seven days and logout revokes the current session. Every private workspace request resolves membership from the signed-in account. Account verification and password recovery are pending; the interface does not send email yet.
+Registration atomically creates the account, personal workspace, owner membership, and initial session. PostgreSQL stores password hashes (Argon2id) and session token digests. Sessions expire after seven days and logout revokes the current session. Every private workspace request resolves membership from the signed-in account. Email verification uses Resend. Password recovery is pending.
 
 Document metadata, share links, visitor analytics, invitations, and billing remain prototype data in a separate in-memory store for each workspace. Personal workspaces start empty. Restarting the app resets these simulated records while preserving accounts, memberships, workspace names, and login sessions. Every simulated upload uses the bundled original PDF.
 
-Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Analytics combine seeded examples with live demo sessions. Page views count distinct pages observed per session, completion is observed pages divided by three, and active time is a periodic estimate while the viewer is visible. The prototype has no durable viewer sessions, event deduplication, inactivity detection, document storage, email delivery, payment processing or enforced subscription quotas.
+Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Analytics combine seeded examples with live demo sessions. Page views count distinct pages observed per session, completion is observed pages divided by three, and active time is a periodic estimate while the viewer is visible. The prototype has no durable viewer sessions, event deduplication, inactivity detection, document storage, payment processing or enforced subscription quotas.
 
 ## Checks
 

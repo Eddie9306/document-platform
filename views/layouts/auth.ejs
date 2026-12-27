@@ -16,6 +16,16 @@
         <button class="btn primary"><%= mode === 'register' ? 'Create workspace' : 'Log in' %></button>
       </form>
       <a class="textlink" href="<%= mode === 'login' ? '/register' : '/login' %>"><%= mode === 'login' ? 'Create an account' : 'Back to login' %></a>
+    <% } else if (mode === 'verify-email') { %>
+      <% if (status === 'confirm') { %>
+        <form action="/verify-email" method="post">
+          <input type="hidden" name="token" value="<%= token %>">
+          <button class="btn primary">Verify email</button>
+        </form>
+      <% } else { %>
+        <p role="status"><%= status === 'verified' ? 'Your email address is verified.' : 'This link is invalid or expired. Request a new email from Settings.' %></p>
+        <a class="textlink" href="/app">Open Folio</a>
+      <% } %>
     <% } else { %>
       <p>This feature is planned for the next identity update.</p>
       <a class="textlink" href="/login">Back to login</a>

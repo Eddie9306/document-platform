@@ -3,6 +3,9 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql://folio:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/folio
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://127.0.0.1:${APP_PORT:-3000}}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-onboarding@resend.dev}
       COOKIE_SECURE: "false"
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
