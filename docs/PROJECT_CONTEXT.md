@@ -31,7 +31,7 @@ Out of scope: general-purpose file synchronization, sharing folders, other file 
 ## 3. Stack and architectural decisions
 NestJS (Express, unless a concrete reason to use another adapter) + EJS views + HTMX + Alpine.js + Tailwind CSS + TypeScript. One monolith, repository, deployment and application domain. PostgreSQL + Prisma. Local development runs the NestJS app and PostgreSQL together in Docker Compose. DigitalOcean App Platform and private DigitalOcean Spaces (S3 compatible). PDF.js for viewer; Chart.js for charts; Resend or equivalent transactional email provider; subscription provider to be chosen. Cookie-based sessions, persistent production session store; no in-memory production sessions. Add Redis/BullMQ only if async volume or operational needs justify them. Avoid SPA, React/Vue, separate API service, CQRS, event sourcing, Kubernetes. PostgreSQL with JSONB for flexible analytics event metadata; ClickHouse only if proven analytics bottleneck.
 
-Modules: identity, workspaces, documents, sharing, analytics, billing. Notifications and storage are supporting capabilities. Controllers handle HTTP, services own business logic, Prisma handles persistence. Keep shared infrastructure in infrastructure/; views and static assets in views/ and public/. Favor simple modular boundaries over strict Clean Architecture ceremony per entity.
+Feature modules own their HTTP controllers. Identity handles account routes, workspace handles overview and membership settings, documents handles uploads and folders, sharing handles workspace link management and the public viewer, analytics handles reports, and billing handles plan settings. Notifications and storage are supporting capabilities. Controllers handle HTTP, services own business logic, Prisma handles persistence. Keep shared infrastructure in infrastructure/; views and static assets in views/ and public/. Favor simple modular boundaries over strict Clean Architecture ceremony per entity.
 
 ## 4. Domain model
 Fields below are conceptual snake_case database fields; use consistent TypeScript/Prisma conventions. IDs UUID; timestamps UTC.
@@ -135,7 +135,7 @@ Use HTMX request header to choose a full page or partial where appropriate; vary
 - Subscription limits checked server-side. Webhooks verified and idempotent; do not store payment card data.
 
 ## 8. Suggested repository structure
-src/modules/{identity,workspaces,documents,sharing,analytics,billing}/
+src/{identity,workspace,documents,sharing,analytics,billing}/
 src/infrastructure/{database,storage,email}/
 src/app.module.ts, src/main.ts
 views/layouts/{app,auth,public,viewer}.ejs
@@ -151,7 +151,7 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 1. Prototype: design system, original visual design, actual EJS pages/layouts/partials, sample data, HTMX and Alpine interactions. Build and run locally, inspect desktop/mobile. No real auth/storage/database/billing yet. Simulate the end-to-end journey: upload -> share -> visitor access -> analytics.
 2. Implemented vertical slice: registration, login/logout, PostgreSQL sessions, workspace membership and authorization via Prisma. Verification emails use Resend with single-use confirmation links. A requested email change takes effect only after confirmation from the new inbox. Password recovery uses single-use email links and revokes existing sessions on success.
 3. Persistent folders and documents, signed uploads to private S3-compatible storage, PDF validation and static Office-to-PDF previews with internal Gotenberg. PostgreSQL stores processing leases.
-4. Share links and viewer/session access.
+4. Implemented: PostgreSQL-backed share links, link-scoped visitor grants and viewing sessions. Revocation, expiration, document availability, grant revision and download settings are checked on the server.
 5. Analytics ingestion, aggregations, notifications.
 6. Invitations, subscription limits, billing, deployment and initial customer testing.
 

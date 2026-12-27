@@ -470,6 +470,134 @@ test("workspace identity, private document uploads and Office previews", async (
     200,
   );
 
+  const shared = await db.shareLink.findUniqueOrThrow({
+    where: { token: tokenPath.split("/").at(-1) },
+  });
+  const editPath = "/links/" + shared.id;
+  for (const path of [
+    "/modals/upload",
+    "/modals/folder",
+    "/modals/rename?doc=" + shared.documentId,
+    "/modals/share?doc=" + shared.documentId,
+    "/modals/revoke?link=" + shared.id,
+    editPath + "/edit",
+  ]) {
+    const modal = await own(path, { headers: { "HX-Request": "true" } });
+    assert.equal(modal.status, 200, path);
+    assert.match(await modal.text(), /<dialog/);
+    assert.equal(
+      (await request(alice.workspace + path, { cookie: bob.cookie })).status,
+      404,
+      path,
+    );
+  }
+  const changeLink = (body) => own(editPath, { method: "PATCH", body });
+  const access = (body) =>
+    request(tokenPath + "/access", { method: "POST", body });
+  assert.equal((await request(tokenPath + "/content")).status, 403);
+  assert.equal(
+    (
+      await request(bob.workspace + editPath, {
+        cookie: bob.cookie,
+        method: "PATCH",
+        body: { name: "Other" },
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await changeLink({
+        name: "Private review",
+        protect: "on",
+        password: "Client passphrase",
+        email: "on",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await request(tokenPath + "/content", { cookie: grant })).status,
+    403,
+  );
+  const gate = await request(tokenPath);
+  assert.equal(gate.headers.get("set-cookie"), null);
+  assert.match(await gate.text(), /name="password"/);
+  assert.equal(
+    (await access({ email: "invalid", password: "Client passphrase" })).status,
+    403,
+  );
+  assert.equal(
+    (await access({ email: "guest@example.test", password: "wrong" })).status,
+    403,
+  );
+  const approved = await access({
+    email: "guest@example.test",
+    password: "Client passphrase",
+  });
+  assert.equal(approved.status, 303);
+  const cookie = approved.headers.get("set-cookie");
+  assert.match(cookie, /HttpOnly/);
+  assert.ok(cookie.includes("Path=" + tokenPath));
+  const visitor = cookie.split(";")[0];
+  assert.equal(
+    (await request(tokenPath + "/download", { cookie: visitor })).status,
+    403,
+  );
+  const startVisit = await request(tokenPath + "/sessions", {
+    method: "POST",
+    cookie: visitor,
+  });
+  assert.equal(startVisit.status, 201);
+  const sessionId = (await startVisit.json()).id;
+  const heartbeat = () =>
+    fetch(origin + tokenPath + "/events", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        Cookie: visitor,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ id: sessionId, page: 1, seconds: 5 }),
+    });
+  assert.equal((await heartbeat()).status, 201);
+
+  assert.equal(
+    (await request("/view/northline-preview/content", { cookie: visitor }))
+      .status,
+    403,
+  );
+  const secondVisitor = (
+    await access({
+      email: "another@example.test",
+      password: "Client passphrase",
+    })
+  ).headers
+    .get("set-cookie")
+    .split(";")[0];
+  assert.equal(
+    (
+      await fetch(origin + tokenPath + "/events", {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          Cookie: secondVisitor,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ id: sessionId, page: 1, seconds: 5 }),
+      })
+    ).status,
+    403,
+  );
+  await db.viewerGrant.updateMany({
+    where: { email: "another@example.test" },
+    data: { expiresAt: new Date(0) },
+  });
+  assert.equal(
+    (await request(tokenPath + "/content", { cookie: secondVisitor })).status,
+    403,
+  );
+
   const bobUser = await db.user.findUniqueOrThrow({
     where: { email: bob.email.toLowerCase() },
   });
@@ -510,6 +638,32 @@ test("workspace identity, private document uploads and Office previews", async (
   await stop();
   await start();
   assert.equal(
+    (await request(tokenPath + "/content", { cookie: visitor })).status,
+    200,
+  );
+  assert.equal((await heartbeat()).status, 201);
+  assert.ok((await (await own("/links")).text()).includes(tokenPath));
+  await db.shareLink.update({
+    where: { id: shared.id },
+    data: { expires: new Date(0) },
+  });
+  assert.equal((await request(tokenPath)).status, 410);
+  assert.equal(
+    (await request(tokenPath + "/content", { cookie: visitor })).status,
+    404,
+  );
+  await db.shareLink.update({
+    where: { id: shared.id },
+    data: { expires: null },
+  });
+  assert.equal(
+    (await own(editPath + "/revoke", { method: "POST" })).status,
+    200,
+  );
+  assert.equal((await request(tokenPath)).status, 410);
+  assert.equal((await heartbeat()).status, 404);
+
+  assert.equal(
     (await request(doc + "/content", { cookie: alice.cookie })).status,
     200,
   );
@@ -520,6 +674,35 @@ test("workspace identity, private document uploads and Office previews", async (
   assert.equal(
     (await request("/app", { cookie: alice.cookie })).headers.get("location"),
     alice.workspace,
+  );
+  assert.equal(
+    (
+      await request(doc + "/links", {
+        method: "POST",
+        cookie: alice.cookie,
+        body: { name: "Final review", download: "on" },
+      })
+    ).status,
+    200,
+  );
+  const otherLink = await db.shareLink.findFirstOrThrow({
+    where: { documentId: shared.documentId, name: "Final review" },
+  });
+  const otherPath = "/view/" + otherLink.token;
+  const otherCookie = (await request(otherPath)).headers
+    .get("set-cookie")
+    .split(";")[0];
+  assert.equal(
+    (await request(otherPath + "/download", { cookie: otherCookie })).status,
+    200,
+  );
+  assert.equal(
+    (await request(doc, { method: "DELETE", cookie: alice.cookie })).status,
+    200,
+  );
+  assert.equal(
+    (await request(otherPath + "/download", { cookie: otherCookie })).status,
+    404,
   );
   assert.match(await (await own("")).text(), /Alice Studio/);
   assert.equal(

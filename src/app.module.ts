@@ -1,28 +1,19 @@
 import { Module } from "@nestjs/common";
-import { DocumentsModule } from "./documents/documents.module";
-import { WorkspaceDemos, WorkspaceSnapshot } from "./workspace-demos.service";
-import { PublicController } from "./public.controller";
-import { WorkspaceController } from "./workspace.controller";
 import { IdentityModule } from "./identity/identity.module";
+import { WorkspaceModule } from "./workspace/workspace.module";
+import { DocumentsModule } from "./documents/documents.module";
+import { SharingModule } from "./sharing/sharing.module";
+import { AnalyticsModule } from "./analytics/analytics.module";
+import { BillingModule } from "./billing/billing.module";
 
 @Module({
-  imports: [DocumentsModule],
-  providers: [WorkspaceDemos, WorkspaceSnapshot],
-  exports: [WorkspaceDemos, WorkspaceSnapshot, DocumentsModule],
+  imports: [
+    IdentityModule,
+    WorkspaceModule,
+    DocumentsModule,
+    SharingModule,
+    AnalyticsModule,
+    BillingModule,
+  ],
 })
-class DemoDataModule {}
-
-@Module({
-  imports: [DemoDataModule, IdentityModule],
-  controllers: [WorkspaceController],
-})
-class WorkspaceModule {}
-
-@Module({
-  imports: [DemoDataModule],
-  controllers: [PublicController],
-})
-class PublicModule {}
-
-@Module({ imports: [IdentityModule, WorkspaceModule, PublicModule] })
 export class AppModule {}

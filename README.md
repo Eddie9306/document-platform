@@ -39,7 +39,7 @@ Links use the configured public URL, expire after 24 hours, and are consumed by 
 ## Demonstrate sharing
 
 1. Register an account or log in, enter your personal workspace and open **Documents → Upload document**. Select a PDF, Word (.doc or .docx), or PowerPoint (.ppt or .pptx) file up to 20 MiB. Wait for the preview and choose **Open preview**.
-2. Open **Create share link**, name the link, and set visitor email, a demo passphrase, expiration, or download preferences.
+2. Open **Create share link**, name the link, and set visitor email, a passphrase, expiration, or download preferences.
 3. Copy the link and open it in another browser tab. Complete the access form and browse the uploaded document.
 4. Return to the document's **Analytics** tab. Open the visitor session to inspect observed pages and estimated active time.
 5. Revoke the link and refresh the viewer. The unavailable screen appears, and subsequent PDF requests are rejected.
@@ -56,9 +56,11 @@ Registration atomically creates the account, personal workspace, owner membershi
 
 Documents and folders persist in PostgreSQL. A five-minute signed POST uploads the original to a private S3 staging key. NestJS seals the uploaded bytes under a separate key and processes one preview at a time per app instance. PostgreSQL leases allow unfinished conversions to resume after a restart. PDFs are inspected with Poppler; Office files are checked for their expected document structure and converted to static PDFs with internal Gotenberg/LibreOffice. Encrypted files, previews over 50 MiB, and documents over 1,000 pages are unsupported. Fonts can affect Office layout. Failed previews can be retried from the document detail page. Expired staged uploads and deleted document objects are cleaned up in the background.
 
-Compose starts MinIO on loopback port 9000 and an isolated converter with no published port. Configure `STORAGE_PORT` if needed. Production uses a private Spaces bucket; configure `S3_ENDPOINT`, `S3_PUBLIC_ENDPOINT` (browser-reachable), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and the internal `GOTENBERG_URL`. Provision the bucket separately, enable browser POST CORS for the Folio origin, and leave `S3_CREATE_BUCKET` unset. Restrict converter network access. Share links, viewer sessions, analytics, invitations and billing remain prototype data and reset on app restart.
+Compose starts MinIO on loopback port 9000 and an isolated converter with no published port. Configure `STORAGE_PORT` if needed. Production uses a private Spaces bucket; configure `S3_ENDPOINT`, `S3_PUBLIC_ENDPOINT` (browser-reachable), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and the internal `GOTENBERG_URL`. Provision the bucket separately, enable browser POST CORS for the Folio origin, and leave `S3_CREATE_BUCKET` unset. Restrict converter network access.
 
-Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Analytics combine seeded examples with live demo sessions. Page views count distinct pages observed per session, completion is observed pages divided by the document page count, and active time is a periodic estimate while the viewer is visible. The prototype has no durable viewer sessions, event deduplication, inactivity detection, payment processing or enforced subscription quotas.
+Share links, visitor access grants and viewer session identifiers persist in PostgreSQL. The link token is stored so workspace members can copy the URL again. Passphrases are hashed with Argon2id. A visitor receives a link-scoped cookie with a 24-hour lifetime; PostgreSQL stores its digest. Editing a link requires visitors to obtain a new grant. Revoking a link or deleting its document blocks access immediately. An expiration date includes the full UTC calendar day. Collected visitor email addresses are self-reported. Analytics counters, invitations and billing remain prototype data and reset on app restart.
+
+Link rules are checked when serving content and downloads. Revocation affects future requests. Bytes already delivered to a browser can be retained. Analytics combine seeded examples with live demo sessions. Page views count distinct pages observed per session, completion is observed pages divided by the document page count, and active time is a periodic estimate while the viewer is visible. The prototype has no event deduplication, inactivity detection, payment processing or enforced subscription quotas.
 
 ## Checks
 

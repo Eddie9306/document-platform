@@ -230,13 +230,13 @@ export class DemoService {
       timingSafeEqual(scryptSync(password, salt, 32), Buffer.from(hash, "hex"))
     );
   }
-  visit(l: Share, email: string) {
+  visit(l: Share, email: string, session?: { id: string; startedAt: Date }) {
     const v: Visit = {
-      id: randomUUID(),
+      id: session?.id ?? randomUUID(),
       doc: l.doc,
       link: l.id,
       email,
-      time: Date.now(),
+      time: session?.startedAt.getTime() ?? Date.now(),
       pages: {},
       downloads: 0,
     };

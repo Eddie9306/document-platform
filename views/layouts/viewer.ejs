@@ -37,7 +37,7 @@
       <h1><%= mode === 'unavailable' ? 'Link unavailable' : 'Access this document' %></h1>
       <p><%= mode === 'unavailable' ?
         'This link has expired or been revoked. Contact the sender for a new link.' :
-        'This demo link requires visitor details.' %></p>
+        'Enter the requested details to open this document.' %></p>
       <% if (mode === 'access') { %>
         <form method="post" action="/view/<%= link.token %>/access">
           <% if (link.email) { %>
@@ -50,10 +50,12 @@
             </label>
           <% } %>
           <% if (link.secret) { %>
-            <label>Demo passphrase
+            <label>Passphrase
               <input
                 name="password"
                 required
+                maxlength="128"
+                autocomplete="current-password"
                 type="password"
               >
             </label>

@@ -101,7 +101,7 @@
           x-model="protect"
         >
       </label>
-      <label x-show="protect">Demo passphrase
+      <label x-show="protect">Passphrase
         <input
           type="password"
           name="password"
@@ -132,7 +132,7 @@
           type="checkbox"
           <%= !link || link.download ? 'checked' : '' %>
         >
-      </label><small>Access controls are simulated in this demo.</small>
+      </label>
     <% } %>
     <% if (kind === 'delete' || kind === 'revoke') { %>
       <p><%= kind === 'delete' ? 'Deleting “' + doc.name + '” will disable its share links.' :

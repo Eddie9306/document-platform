@@ -51,49 +51,6 @@ export class DocumentsService
     clearInterval(this.timer);
     await this.running;
   }
-  async list(workspaceId: string) {
-    const [docs, folders] = await Promise.all([
-      this.db.document.findMany({
-        where: { workspaceId, status: { notIn: ["DELETED", "UPLOADING"] } },
-        select: {
-          id: true,
-          workspaceId: true,
-          folderId: true,
-          name: true,
-          format: true,
-          pages: true,
-          status: true,
-          error: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      this.db.folder.findMany({
-        where: { workspaceId },
-        orderBy: { name: "asc" },
-      }),
-    ]);
-    return {
-      docs: docs.map((d) => ({
-        id: d.id,
-        workspaceId,
-        name: d.name,
-
-        format: d.format,
-        status: d.status,
-        pages: d.pages,
-        error: d.error,
-        folder: d.folderId ?? "",
-        created: d.createdAt.getTime(),
-        cover: 0,
-      })),
-      folders: folders.map((f) => ({
-        id: f.id,
-        name: f.name,
-        parent: f.parentId ?? "",
-      })),
-    };
-  }
   private async folder(workspaceId: string, value: unknown) {
     if (value === "" || value === undefined || value === null) return null;
     if (typeof value !== "string") throw new BadRequestException();

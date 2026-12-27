@@ -83,6 +83,7 @@ model Folder {
 }
 
 model Document {
+  shareLinks  ShareLink[]
   id          String         @id @default(uuid()) @db.Uuid
   workspaceId String         @db.Uuid
   uploadedBy  String         @db.Uuid
@@ -105,4 +106,44 @@ model Document {
 
   @@index([workspaceId, folderId])
   @@index([status, leaseUntil])
+}
+
+model ShareLink {
+  id            String        @id @default(uuid()) @db.Uuid
+  token         String        @unique @db.Char(64)
+  documentId    String        @db.Uuid
+  name          String        @db.VarChar(100)
+  requireEmail  Boolean
+  passwordHash  String?
+  expires       DateTime?     @db.Date
+  allowDownload Boolean
+  revoked       Boolean       @default(false)
+  revision      Int           @default(1)
+  createdAt     DateTime      @default(now())
+  document      Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  grants        ViewerGrant[]
+
+  @@index([documentId])
+}
+
+model ViewerGrant {
+  digest    String          @id @db.Char(64)
+  linkId    String?         @db.Uuid
+  revision  Int
+  email     String          @db.VarChar(254)
+  expiresAt DateTime
+  sessions  ViewerSession[]
+  link      ShareLink?      @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([linkId])
+}
+
+model ViewerSession {
+  id          String      @id @default(uuid()) @db.Uuid
+  grantDigest String      @db.Char(64)
+  startedAt   DateTime    @default(now())
+  grant       ViewerGrant @relation(fields: [grantDigest], references: [digest], onDelete: Cascade)
+
+  @@index([grantDigest, startedAt])
 }

@@ -53,6 +53,17 @@ async function bootstrap() {
       message: "Too many attempts. Please try again later.",
     }),
   );
+  app.use(
+    "/view/:token/access",
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 30,
+      skip: (req) => req.method !== "POST",
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+      message: "Too many access attempts. Please try again later.",
+    }),
+  );
   await app.listen(
     Number(process.env.PORT || 3000),
     process.env.HOST || "127.0.0.1",

@@ -1,0 +1,16 @@
+import { Injectable } from "@nestjs/common";
+import { DemoService } from "../demo.service";
+
+@Injectable()
+export class WorkspaceDemos {
+  private readonly workspaces = new Map<string, DemoService>();
+  readonly publicSample = new DemoService();
+  forWorkspace(id: string) {
+    let store = this.workspaces.get(id);
+    if (!store) {
+      store = new DemoService(false);
+      this.workspaces.set(id, store);
+    }
+    return store;
+  }
+}
