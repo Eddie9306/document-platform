@@ -1,5 +1,5 @@
 <%- include('../components/head', {
-  title: mode === 'unavailable' ? 'Link unavailable' : doc.name
+  title: mode === 'unavailable' ? 'Link unavailable' : doc?.name || 'Document access'
 }) %>
 <body class="viewer">
   <header>
@@ -34,10 +34,24 @@
     <script type="module" src="/js/viewer.mjs"></script>
   <% } else { %>
     <main class="access">
-      <h1><%= mode === 'unavailable' ? 'Link unavailable' : 'Access this document' %></h1>
+      <h1><%= mode === 'unavailable' ? 'Link unavailable' : mode === 'verificationExpired' ? 'Verification link unavailable' : mode === 'sent' ? 'Check your inbox' : mode === 'confirm' ? 'Confirm document access' : 'Access this document' %></h1>
       <p><%= mode === 'unavailable' ?
         'This link has expired or been revoked. Contact the sender for a new link.' :
+        mode === 'verificationExpired' ? 'This verification link has expired or has already been used. Request a new email to continue.' :
+        mode === 'sent' ? 'If this address is authorized, you will receive a single-use link valid for 15 minutes.' :
+        mode === 'confirm' ? 'Confirm below to open the document in this browser.' :
+        link?.allowedEmails?.length ? 'Enter your authorized email address to receive a verification link.' :
         'Enter the requested details to open this document.' %></p>
+      <% if (mode === 'confirm') { %>
+        <form method="post" action="/view/<%= link.token %>/access/verify">
+          <input name="key" type="hidden" value="<%= key %>">
+          <button class="btn primary">Confirm and open document</button>
+        </form>
+      <% } else if (mode === 'verificationExpired') { %>
+        <a class="btn primary" href="/view/<%= link.token %>">Return to document access</a>
+      <% } else if (mode === 'sent') { %>
+        <a class="textlink" href="/view/<%= link.token %>">Try another address</a>
+      <% } %>
       <% if (mode === 'access') { %>
         <form method="post" action="/view/<%= link.token %>/access">
           <% if (link.email) { %>
@@ -63,7 +77,7 @@
           <% if (error) { %>
             <p role="alert"><%= error %></p>
           <% } %>
-          <button class="btn primary">View document →</button>
+          <button class="btn primary"><%= link.allowedEmails?.length ? 'Send verification email' : 'View document →' %></button>
         </form>
       <% } %>
     </main>

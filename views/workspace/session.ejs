@@ -2,7 +2,7 @@
 <div class="heading">
   <div>
     <h1>Session details</h1>
-    <p><%= visit.email || 'Anonymous visitor' %> · <%= new Date(visit.time).toLocaleString() %></p>
+    <p><%= visit.email ? visit.email + (visit.verifiedEmail ? ' (verified)' : ' (self-reported)') : 'Anonymous visitor' %> · <%= new Date(visit.time).toLocaleString() %></p>
   </div>
 </div>
 <section class="panel">

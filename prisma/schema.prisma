@@ -136,31 +136,47 @@ model Document {
 }
 
 model ShareLink {
-  id            String        @id @default(uuid()) @db.Uuid
-  token         String        @unique @db.Char(64)
-  documentId    String        @db.Uuid
-  name          String        @db.VarChar(100)
+  allowedEmails String[]          @default([])
+  challenges    ViewerChallenge[]
+  id            String            @id @default(uuid()) @db.Uuid
+  token         String            @unique @db.Char(64)
+  documentId    String            @db.Uuid
+  name          String            @db.VarChar(100)
   requireEmail  Boolean
   passwordHash  String?
-  expires       DateTime?     @db.Date
+  expires       DateTime?         @db.Date
   allowDownload Boolean
-  revoked       Boolean       @default(false)
-  revision      Int           @default(1)
-  createdAt     DateTime      @default(now())
-  document      Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  revoked       Boolean           @default(false)
+  revision      Int               @default(1)
+  createdAt     DateTime          @default(now())
+  document      Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
   grants        ViewerGrant[]
 
   @@index([documentId])
 }
 
-model ViewerGrant {
-  digest    String          @id @db.Char(64)
-  linkId    String?         @db.Uuid
+model ViewerChallenge {
+  linkId    String    @db.Uuid
+  email     String    @db.VarChar(254)
   revision  Int
-  email     String          @db.VarChar(254)
+  digest    String    @unique @db.Char(64)
+  issuedAt  DateTime  @default(now())
   expiresAt DateTime
-  sessions  ViewerSession[]
-  link      ShareLink?      @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  link      ShareLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, email])
+  @@index([expiresAt])
+}
+
+model ViewerGrant {
+  verifiedEmail Boolean         @default(false)
+  digest        String          @id @db.Char(64)
+  linkId        String?         @db.Uuid
+  revision      Int
+  email         String          @db.VarChar(254)
+  expiresAt     DateTime
+  sessions      ViewerSession[]
+  link          ShareLink?      @relation(fields: [linkId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
   @@index([linkId])
@@ -177,15 +193,16 @@ model ViewerSession {
 
 // Reporting records outlive short-lived access grants and deleted document objects.
 model AnalyticsVisit {
-  id          String         @id @db.Uuid
-  workspaceId String         @db.Uuid
-  documentId  String         @db.Uuid
-  linkId      String         @db.Uuid
-  email       String         @db.VarChar(254)
-  pageCount   Int
-  startedAt   DateTime
-  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  events      PageInterval[]
+  verifiedEmail Boolean        @default(false)
+  id            String         @id @db.Uuid
+  workspaceId   String         @db.Uuid
+  documentId    String         @db.Uuid
+  linkId        String         @db.Uuid
+  email         String         @db.VarChar(254)
+  pageCount     Int
+  startedAt     DateTime
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  events        PageInterval[]
 
   @@index([workspaceId, startedAt])
 }

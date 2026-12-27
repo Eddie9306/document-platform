@@ -23,6 +23,7 @@ export interface DocumentItem {
   cover: number;
 }
 export interface Share {
+  allowedEmails?: string[];
   id: string;
   token: string;
   doc: string;

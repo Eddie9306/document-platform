@@ -74,3 +74,37 @@ test("active time excludes overlapping intervals and credits only the gaps", asy
     { data: { ...event, visitId: id, creditedMs: 500 }, skipDuplicates: true },
   ]);
 });
+
+test("restricted links cannot issue a viewer cookie from self-reported credentials", async () => {
+  const service = new ViewerAccessService({}, {});
+  await assert.rejects(
+    service.issue(
+      {},
+      { allowedEmails: ["ana@example.test"] },
+      "ana@example.test",
+    ),
+    (error) => error.getStatus() === 403,
+  );
+});
+
+test("a restricted viewer grant must match both verified identity and current recipients", async (t) => {
+  const find = t.mock.fn(async () => null);
+  const service = new ViewerAccessService(
+    { viewerGrant: { findFirst: find } },
+    {},
+  );
+  const link = {
+    id: "link",
+    token: "a".repeat(64),
+    revision: 4,
+    allowedEmails: ["ana@example.test"],
+  };
+  await service.grant(
+    { headers: { cookie: "folio_view=" + "b".repeat(64) } },
+    link,
+  );
+  const { where } = find.mock.calls[0].arguments[0];
+  assert.equal(where.verifiedEmail, true);
+  assert.deepEqual(where.email, { in: link.allowedEmails });
+  assert.equal(where.revision, 4);
+});

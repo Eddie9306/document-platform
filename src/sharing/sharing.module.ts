@@ -8,8 +8,16 @@ import { PrismaModule } from "../infrastructure/database/prisma.module";
 import { SharingService } from "./sharing.service";
 import { ViewerAccessService } from "./viewer-access.service";
 
+import { EmailModule } from "../infrastructure/email/email.module";
+
 @Module({
-  imports: [ActivityModule, PrismaModule, WorkspaceViewModule, DocumentsModule],
+  imports: [
+    EmailModule,
+    ActivityModule,
+    PrismaModule,
+    WorkspaceViewModule,
+    DocumentsModule,
+  ],
   controllers: [SharingController, ViewerController],
   providers: [SharingService, ViewerAccessService],
   exports: [SharingService, ViewerAccessService],

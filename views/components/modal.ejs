@@ -22,7 +22,7 @@
 %>
 <dialog
   aria-labelledby="dialog-title"
-  x-data="{protect:<%= Boolean(link?.secret) %>,expire:<%= Boolean(link?.expires) %>,documentId:'<%= doc?.id || s.docs[0]?.id %>'}"
+  x-data="{audience:'<%= link?.allowedEmails?.length ? 'restricted' : link?.email ? 'collect' : 'open' %>',protect:<%= Boolean(link?.secret) %>,expire:<%= Boolean(link?.expires) %>,documentId:'<%= doc?.id || s.docs[0]?.id %>'}"
   x-init="$el.showModal()"
   @click="if($event.target===$el)$el.close()"
   @close="$el.remove()"
@@ -87,12 +87,16 @@
       </label>
     <% } %>
     <% if (kind === 'share') { %>
-      <label class="switch">Require visitor email
-        <input
-          name="email"
-          type="checkbox"
-          <%= link?.email ? 'checked' : '' %>
-        >
+      <label>Recipient access
+        <select name="audience" x-model="audience">
+          <option value="open">Anyone with the link</option>
+          <option value="collect">Collect email without verification</option>
+          <option value="restricted">Only verified recipients on the list</option>
+        </select>
+      </label>
+      <label x-show="audience === 'restricted'">Authorized email addresses
+        <textarea name="allowedEmails" rows="3" maxlength="13000" :required="audience === 'restricted'" :disabled="audience !== 'restricted'"><%= (link?.allowedEmails || []).join('\n') %></textarea>
+        <small>Enter up to 50 addresses, separated by commas or new lines.</small>
       </label>
       <label class="switch">Password protection
         <input

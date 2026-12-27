@@ -51,11 +51,16 @@ test("workspace identity, private document uploads and Office previews", async (
   });
   // Capture provider requests on loopback; the child process never uses a real sending key.
   const messages = [];
+  const viewerMessages = [];
   const capture = http
     .createServer(async (req, res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
-      messages.push(JSON.parse(body));
+      const message = JSON.parse(body);
+      (message.subject === "Verify your email to open a document"
+        ? viewerMessages
+        : messages
+      ).push(message);
       res
         .writeHead(200, { "Content-Type": "application/json" })
         .end('{"id":"test-message"}');
@@ -584,10 +589,93 @@ test("workspace identity, private document uploads and Office previews", async (
     ).status,
     404,
   );
+  const restricted = {
+    name: "Verified review",
+    audience: "restricted",
+    allowedEmails: " ANA@example.test, ana@example.test\n second@example.test",
+    download: "on",
+    protect: "on",
+    password: "Client passphrase",
+  };
+  assert.equal(
+    (await changeLink({ ...restricted, allowedEmails: "" })).status,
+    400,
+  );
+  assert.equal((await changeLink(restricted)).status, 200);
+  const publicPage = await request(tokenPath);
+  assert.equal(publicPage.headers.get("set-cookie"), null);
+  assert.ok(!(await publicPage.text()).includes("ana@example.test"));
+  const ask = (email) => access({ email, password: restricted.password });
+  const denied = await ask("unlisted@example.test");
+  const sent = await ask("Ana@Example.Test");
+  assert.equal(sent.status, 200);
+  assert.equal(sent.headers.get("set-cookie"), null);
+  assert.equal(await denied.text(), await sent.text());
+  assert.equal((await ask("ana@example.test")).status, 200);
+  async function verificationKey(index, email) {
+    for (let i = 0; i < 100 && viewerMessages.length <= index; i++)
+      await delay(25);
+    assert.equal(viewerMessages.length, index + 1);
+    const message = viewerMessages[index];
+    assert.deepEqual(message.to, [email]);
+    const url = new URL(message.text.split("\n").at(-1));
+    assert.equal(url.origin, origin);
+    assert.equal(url.pathname, tokenPath + "/access/verify");
+    const landing = await request(url.pathname + url.search);
+    assert.equal(landing.status, 200);
+    assert.equal(landing.headers.get("set-cookie"), null);
+    assert.match(await landing.text(), /Confirm and open document/);
+    return url.searchParams.get("key");
+  }
+  const key = await verificationKey(0, "ana@example.test");
+  const confirmViewer = (key) =>
+    request(tokenPath + "/access/verify", { method: "POST", body: { key } });
+  const outcomes = await Promise.all([confirmViewer(key), confirmViewer(key)]);
+  assert.deepEqual(outcomes.map((r) => r.status).sort(), [303, 410]);
+  const verifiedCookie = outcomes
+    .find((r) => r.status === 303)
+    .headers.get("set-cookie")
+    .split(";")[0];
+  for (const path of ["/content", "/download"])
+    assert.equal(
+      (await request(tokenPath + path, { cookie: verifiedCookie })).status,
+      200,
+    );
+  const verifiedSession = await request(tokenPath + "/sessions", {
+    method: "POST",
+    cookie: verifiedCookie,
+  });
+  assert.equal(verifiedSession.status, 201);
+  const verifiedVisit = await db.analyticsVisit.findUniqueOrThrow({
+    where: { id: (await verifiedSession.json()).id },
+  });
+  assert.equal(verifiedVisit.verifiedEmail, true);
+  assert.equal(verifiedVisit.email, "ana@example.test");
+  await ask("second@example.test");
+  const expiredKey = await verificationKey(1, "second@example.test");
+  await db.viewerChallenge.updateMany({
+    where: { linkId: shared.id },
+    data: { expiresAt: new Date(0) },
+  });
+  assert.equal((await confirmViewer(expiredKey)).status, 410);
+  await ask("second@example.test");
+  const pendingKey = await verificationKey(2, "second@example.test");
+  assert.equal(
+    (await changeLink({ ...restricted, allowedEmails: "third@example.test" }))
+      .status,
+    200,
+  );
+  assert.equal((await confirmViewer(pendingKey)).status, 410);
+  for (const path of ["/content", "/download"])
+    assert.equal(
+      (await request(tokenPath + path, { cookie: verifiedCookie })).status,
+      403,
+    );
   assert.equal(
     (
       await changeLink({
         name: "Private review",
+        audience: "collect",
         protect: "on",
         password: "Client passphrase",
         email: "on",

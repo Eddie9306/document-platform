@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { isEmail } from "class-validator";
 import { randomBytes } from "node:crypto";
 import { PrismaService } from "../infrastructure/database/prisma.service";
 import { hashPassword } from "../identity/password";
@@ -25,7 +26,43 @@ export class SharingService {
   private async settings(
     body: Record<string, string>,
     currentHash: string | null = null,
+    wasRestricted = false,
   ) {
+    const audience =
+      body.audience ??
+      (wasRestricted ? null : body.email === "on" ? "collect" : "open");
+    if (
+      audience !== "open" &&
+      audience !== "collect" &&
+      audience !== "restricted"
+    )
+      throw new BadRequestException("Choose a recipient access option.");
+    let allowedEmails: string[] = [];
+    if (audience === "restricted") {
+      if (
+        typeof body.allowedEmails !== "string" ||
+        body.allowedEmails.length > 13000
+      )
+        throw new BadRequestException(
+          "Enter up to 50 authorized email addresses.",
+        );
+      allowedEmails = [
+        ...new Set(
+          body.allowedEmails
+            .split(/[,;\n]/)
+            .map((value) => value.trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      ];
+      if (
+        !allowedEmails.length ||
+        allowedEmails.length > 50 ||
+        allowedEmails.some((email) => email.length > 254 || !isEmail(email))
+      )
+        throw new BadRequestException(
+          "Enter between 1 and 50 valid email addresses.",
+        );
+    }
     const name = field(body.name, "link name");
     const expires = body.expire === "on" ? expiration(body.expires) : null;
     let passwordHash = null;
@@ -47,7 +84,8 @@ export class SharingService {
       name,
       expires,
       passwordHash,
-      requireEmail: body.email === "on",
+      allowedEmails,
+      requireEmail: audience !== "open",
       allowDownload: body.download === "on",
     };
   }
@@ -76,7 +114,11 @@ export class SharingService {
     const saved = await this.db.shareLink.updateMany({
       where: { ...where, revision: link.revision, revoked: false },
       data: {
-        ...(await this.settings(body, link.passwordHash)),
+        ...(await this.settings(
+          body,
+          link.passwordHash,
+          link.allowedEmails.length > 0,
+        )),
         revision: { increment: 1 },
       },
     });

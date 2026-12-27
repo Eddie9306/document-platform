@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Req,
+  Query,
   Res,
 } from "@nestjs/common";
 import { Request, Response } from "express";
@@ -69,7 +70,7 @@ export class ViewerController {
     if (!g && !gated) await this.accessService.issue(res, l);
     return res.render("layouts/viewer", {
       mode: gated ? "access" : "viewer",
-      doc,
+      doc: gated && l.allowedEmails?.length ? null : doc,
       link: l,
       error: "",
     });
@@ -90,11 +91,57 @@ export class ViewerController {
     if (!credentials)
       return res.status(403).render("layouts/viewer", {
         mode: "access",
-        doc,
+        doc: l.allowedEmails?.length ? null : doc,
         link: l,
         error: "Check the requested access details.",
       });
+    if (l.allowedEmails?.length) {
+      await this.accessService.requestVerification(l, credentials.email);
+      return res.status(200).render("layouts/viewer", {
+        mode: "sent",
+        doc: null,
+        link: l,
+        error: "",
+      });
+    }
     await this.accessService.issue(res, l, credentials.email);
+    return res.redirect(303, "/view/" + token);
+  }
+
+  @Get("view/:token/access/verify")
+  async verifyPage(
+    @Param("token") token: string,
+    @Query("key") key: unknown,
+    @Res() res: Response,
+  ) {
+    const { link } = await this.active(token);
+    const valid =
+      link.allowedEmails?.length &&
+      typeof key === "string" &&
+      /^[a-f0-9]{64}$/.test(key);
+    return res.status(valid ? 200 : 410).render("layouts/viewer", {
+      mode: valid ? "confirm" : "unavailable",
+      doc: null,
+      link,
+      key: valid ? key : "",
+      error: "",
+    });
+  }
+
+  @Post("view/:token/access/verify")
+  async confirm(
+    @Param("token") token: string,
+    @Body("key") key: unknown,
+    @Res() res: Response,
+  ) {
+    const { link } = await this.active(token);
+    if (!(await this.accessService.confirm(res, link, key)))
+      return res.status(410).render("layouts/viewer", {
+        mode: "verificationExpired",
+        doc: null,
+        link,
+        error: "",
+      });
     return res.redirect(303, "/view/" + token);
   }
 

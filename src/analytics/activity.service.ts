@@ -117,6 +117,7 @@ export class ActivityService {
           documentId: doc.id,
           linkId,
           email: grant.email,
+          verifiedEmail: grant.verifiedEmail,
           pageCount: doc.pages ?? 1,
         },
       });
@@ -252,6 +253,7 @@ export class ActivityService {
           id: s.id,
           time: s.startedAt.getTime(),
           email: s.email,
+          verifiedEmail: s.verifiedEmail,
           doc: s.documentId,
           link: s.linkId,
           pageCount: s.pageCount,

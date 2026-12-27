@@ -56,7 +56,7 @@ Three active prototype layouts: auth, private app, public viewer. Sidebar: Overv
 - Document Details: metadata, create link, tabs for Links / Analytics / Activity.
 - Links: list links across documents, statuses, copy link, edit/revoke.
 - Create/Edit Share Link modal: friendly name, request email, password, expiration, allow downloads. Alpine controls conditional fields; HTMX submits.
-- Access Verification: email/password as required; email self-reported unless verified by a separate flow.
+- Access Verification: email/password as required; open access, self-reported email capture, or a verified recipient allowlist; optional passphrases apply to every mode.
 - Public Viewer: PDF pages, zoom, navigation, mobile, full screen, download only when permitted by product, active view tracking.
 - Link Unavailable: generic expired/revoked/deleted error, avoid leaking information.
 - Analytics: period filters, summary, document comparisons, recent sessions, session detail with per-page time.
@@ -93,7 +93,9 @@ GET P/links/:id/analytics (page/partial)
 
 Public viewer:
 GET /view/:token (access form or viewer)
-POST /view/:token/access (validate access, issue scoped session)
+POST /view/:token/access (check access details; restricted links send email confirmation)
+GET /view/:token/access/verify (review confirmation)
+POST /view/:token/access/verify (consume confirmation, issue scoped viewer grant)
 POST /view/:token/sessions (start active viewing session, JSON)
 GET /view/:token/content (authorized content)
 POST /view/:token/events (batch validated events, JSON/204)
@@ -153,4 +155,4 @@ docs/PROJECT_CONTEXT.md, AGENTS.md, README.md
 Acceptance of first prototype: navigable links, correct private/public layouts, list/detail/tabs, working mock upload and share modal, viewer access and page interactions, illustrative analytics, empty/loading/error states, responsive design. Clearly label mock functionality and don't persist secrets. Use actual target stack from the start, not React prototypes.
 
 ## 10. Unresolved decisions
-Product name/domain, visual brand, billing/payment provider and availability for Colombian business, validation of pricing and limits, actual ICP and demand validation, storage and retention policies, verified recipient access and allowlists, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. Verified recipient access, MFA, audit logs, private Rooms and Document Requests remain planned. See revision 4 for the proposed entities, authorization model and release prerequisites.
+Product name/domain, visual brand, billing/payment provider and availability for Colombian business, validation of pricing and limits, actual ICP and demand validation, storage and retention policies, PDF scanning/processing details, operational costs, analytics consent and privacy/legal requirements for intended markets. Validate rather than assume. Verified recipient access is implemented for individual share links on all plans. MFA, audit logs, private Rooms and Document Requests remain planned. See revision 4 for the proposed entities, authorization model and release prerequisites.

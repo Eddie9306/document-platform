@@ -1,4 +1,5 @@
 export interface Visit {
+  verifiedEmail?: boolean;
   pageCount?: number;
   id: string;
   link: string;

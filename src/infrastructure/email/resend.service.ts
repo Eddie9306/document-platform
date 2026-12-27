@@ -78,6 +78,40 @@ export class ResendService {
     }
   }
 
+  async sendViewerVerification(email: string, linkToken: string, key: string) {
+    try {
+      const url = new URL(
+        "/view/" + linkToken + "/access/verify",
+        process.env.PUBLIC_APP_URL,
+      );
+      url.searchParams.set("key", key);
+      const subject = "Verify your email to open a document";
+      const instructions =
+        "Open the link below and confirm to view the shared document.";
+      const html = await renderFile(
+        join(process.cwd(), "views/emails/account-link.ejs"),
+        {
+          url: url.href,
+          subject,
+          heading: "Verify document access",
+          instructions,
+          expires: "15 minutes",
+          action: "Review access",
+        },
+      );
+      return this.deliver(
+        email,
+        "viewer verification",
+        subject,
+        instructions + "\n\n" + url.href,
+        html,
+      );
+    } catch {
+      this.logger.warn("Unable to render viewer verification email.");
+      return false;
+    }
+  }
+
   async sendInvitation(email: string, workspace: string, token: string) {
     try {
       const url = new URL("/invitation", process.env.PUBLIC_APP_URL);
