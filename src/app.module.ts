@@ -6,6 +6,8 @@ import { SharingModule } from "./sharing/sharing.module";
 import { AnalyticsModule } from "./analytics/analytics.module";
 import { BillingModule } from "./billing/billing.module";
 
+import { RoomsModule } from "./rooms/rooms.module";
+
 @Module({
   imports: [
     IdentityModule,
@@ -14,6 +16,7 @@ import { BillingModule } from "./billing/billing.module";
     SharingModule,
     AnalyticsModule,
     BillingModule,
+    RoomsModule,
   ],
 })
 export class AppModule {}

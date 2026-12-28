@@ -41,6 +41,7 @@
                     <a href="<%= url %>" style="display:inline-block;padding:12px 20px;color:#ffffff;font-size:15px;line-height:20px;font-weight:600;text-decoration:none;"><%= action %></a>
                   </td>
                 </tr></table>
+                <% if (locals.roomUrl) { %><p>For future visits, save <a href="<%= roomUrl %>">your room link</a>. You can verify your email again from there.</p><% } %>
                 <% if (expires) { %><p style="margin:12px 0 26px;color:#636871;font-size:13px;line-height:20px;">This link expires in <%= expires %> and can be used once.</p><% } %>
                 <p style="margin:0;padding:20px 0 6px;border-top:1px solid #e1e3e7;color:#636871;font-size:13px;line-height:20px;">If the button doesn’t open, copy this link into your browser:</p>
                 <p style="margin:0;font-size:13px;line-height:20px;word-break:break-all;overflow-wrap:anywhere;">

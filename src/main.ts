@@ -71,7 +71,11 @@ async function bootstrap() {
     }),
   );
   app.use(
-    "/view/:token/access",
+    [
+      "/view/:token/access",
+      "/room/:id/access",
+      "/app/:workspace/rooms/:id/invitations",
+    ],
     rateLimit({
       windowMs: 15 * 60 * 1000,
       limit: 30,

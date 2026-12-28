@@ -53,14 +53,25 @@ test("workspace identity, private document uploads and Office previews", async (
   // Capture provider requests on loopback; the child process never uses a real sending key.
   const messages = [];
   const viewerMessages = [];
+  const roomMessages = [];
   const capture = http
     .createServer(async (req, res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
       const message = JSON.parse(body);
+      if (message.to.includes("rejected-room@example.test"))
+        return res.writeHead(403, { "Content-Type": "application/json" }).end(
+          JSON.stringify({
+            message:
+              "You can only send testing emails to your own email address.",
+          }),
+        );
+
       (message.subject === "Verify your email to open a document"
         ? viewerMessages
-        : messages
+        : message.subject === "Your private room invitation"
+          ? roomMessages
+          : messages
       ).push(message);
       res
         .writeHead(200, { "Content-Type": "application/json" })
@@ -537,6 +548,208 @@ test("workspace identity, private document uploads and Office previews", async (
       })
     ).status,
     404,
+  );
+  const roomsPath = alice.workspace + "/rooms";
+  const roomPost = (path, body = {}) =>
+    request(path, { method: "POST", cookie: alice.cookie, body });
+  const emptyRooms = await (
+    await request(roomsPath, { cookie: alice.cookie })
+  ).text();
+  assert.match(emptyRooms, /Create your first client room/);
+  assert.ok(emptyRooms.includes('hx-post="' + roomsPath + '"'));
+  const createModal = await request(roomsPath + "/modals/create", {
+    cookie: alice.cookie,
+    headers: { "HX-Request": "true" },
+  });
+  assert.equal(createModal.status, 200);
+  const createForm = await createModal.text();
+  assert.match(createForm, /<dialog/);
+  assert.ok(createForm.includes('hx-post="' + roomsPath + '"'));
+  const createdRooms = await Promise.all([
+    roomPost(roomsPath, { name: "Client review" }),
+    roomPost(roomsPath, { name: "Client review" }),
+  ]);
+  assert.deepEqual(createdRooms.map((r) => r.status).sort(), [303, 409]);
+  await quotaError(
+    createdRooms.find((r) => r.status === 409),
+    "rooms",
+  );
+  const roomPath = createdRooms
+    .find((r) => r.status === 303)
+    .headers.get("location");
+  const roomId = roomPath.split("/").at(-1);
+  const externalRoom = "/room/" + roomId;
+  const documentId = doc.split("/").at(-1);
+  const roomContent = externalRoom + "/documents/" + documentId + "/content";
+  const beforeRoomDocs = await db.document.count({ where: { workspaceId } });
+  const outside = await db.document.create({
+    data: { ...quotaDoc, workspaceId: otherWorkspaceId },
+  });
+  assert.equal(
+    (await roomPost(roomPath + "/documents", { documentId: outside.id }))
+      .status,
+    404,
+  );
+  await db.document.delete({ where: { id: outside.id } });
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (await roomPost(roomPath + "/documents", { documentId })).status,
+      303,
+    );
+  assert.equal(await db.roomDocument.count({ where: { roomId } }), 1);
+  assert.equal(
+    await db.document.count({ where: { workspaceId } }),
+    beforeRoomDocs,
+  );
+  assert.equal(
+    (
+      await request(roomPath.replace(alice.workspace, bob.workspace), {
+        cookie: bob.cookie,
+      })
+    ).status,
+    404,
+  );
+  assert.equal((await request(roomContent)).status, 403);
+  assert.match(
+    await (await request(roomPath, { cookie: alice.cookie })).text(),
+    /Private proposal/,
+  );
+  const refusedInvitation = await roomPost(roomPath + "/invitations", {
+    email: "rejected-room@example.test",
+  });
+  assert.equal(refusedInvitation.status, 503);
+  assert.match(refusedInvitation.headers.get("content-type"), /text\/html/);
+  const refusedPage = await refusedInvitation.text();
+  assert.match(
+    refusedPage,
+    /use the email address associated with the Resend account/,
+  );
+  assert.match(refusedPage, /value="rejected-room@example.test"/);
+  const roomEmail = "room-recipient@example.test";
+  const enterRoom = async () => {
+    assert.equal(
+      (await roomPost(roomPath + "/invitations", { email: roomEmail })).status,
+      303,
+    );
+    const invitation = roomMessages.at(-1);
+    assert.deepEqual(invitation.to, [roomEmail]);
+    const url = new URL(invitation.text.split("\n").at(-1));
+    const landing = await request(url.pathname + url.search);
+    assert.equal(landing.status, 200);
+    assert.ok(!(await landing.text()).includes("Client review"));
+    const redeem = () =>
+      request(url.pathname, {
+        method: "POST",
+        body: { key: url.searchParams.get("key") },
+      });
+    const confirmed = await redeem();
+    assert.equal(confirmed.status, 303);
+    assert.equal((await redeem()).status, 403);
+    return confirmed.headers.get("set-cookie").split(";")[0];
+  };
+  const initialVisitor = await enterRoom();
+  assert.ok(
+    roomMessages.at(-1).html.includes('href="' + origin + externalRoom + '"'),
+  );
+  await db.roomRecipient.update({
+    where: { roomId_email: { roomId, email: roomEmail } },
+    data: { sessionExpiresAt: new Date(0) },
+  });
+  const expiredPage = await request(externalRoom, { cookie: initialVisitor });
+  assert.match(await expiredPage.text(), /Send verification link/);
+  const renewRoom = (email) =>
+    request(externalRoom + "/access", { method: "POST", body: { email } });
+  const genericResponse = await (
+    await renewRoom("uninvited@example.test")
+  ).text();
+  const previousMessages = roomMessages.length;
+  assert.equal(await (await renewRoom(roomEmail)).text(), genericResponse);
+  await renewRoom(roomEmail);
+  for (let i = 0; i < 100 && roomMessages.length === previousMessages; i++)
+    await delay(20);
+  assert.equal(roomMessages.length, previousMessages + 1);
+  const freshRoomUrl = new URL(roomMessages.at(-1).text.split("\n").at(-1));
+  const redeemFresh = () =>
+    request(freshRoomUrl.pathname, {
+      method: "POST",
+      body: { key: freshRoomUrl.searchParams.get("key") },
+    });
+  const verifiedAgain = await redeemFresh();
+  assert.equal(verifiedAgain.status, 303);
+  const roomVisitor = verifiedAgain.headers.get("set-cookie").split(";")[0];
+  const deadline = (date) => roomPost(roomPath + "/access/end-date", { date });
+  assert.equal((await deadline("2026-02-31")).status, 400);
+  assert.equal(
+    (await deadline(new Date().toISOString().slice(0, 10))).status,
+    303,
+  );
+
+  assert.match(
+    await (await request(externalRoom, { cookie: roomVisitor })).text(),
+    /Private proposal/,
+  );
+  assert.equal(
+    (await request(roomContent, { cookie: roomVisitor })).status,
+    200,
+  );
+  assert.equal(
+    (
+      await request(externalRoom + "/documents/" + randomUUID() + "/content", {
+        cookie: roomVisitor,
+      })
+    ).status,
+    404,
+  );
+  await roomPost(roomPath + "/documents/" + documentId + "/remove");
+  assert.equal(
+    (await request(roomContent, { cookie: roomVisitor })).status,
+    404,
+  );
+  await roomPost(roomPath + "/documents", { documentId });
+  await roomPost(roomPath + "/access/revoke", { email: roomEmail });
+  assert.equal(
+    (await request(externalRoom, { cookie: roomVisitor })).status,
+    403,
+  );
+  const renewed = await enterRoom();
+  const messageCount = roomMessages.length;
+  await renewRoom(roomEmail);
+  for (let i = 0; i < 100 && roomMessages.length === messageCount; i++)
+    await delay(20);
+  assert.equal(roomMessages.length, messageCount + 1);
+  const pendingRoomKey = new URL(
+    roomMessages.at(-1).text.split("\n").at(-1),
+  ).searchParams.get("key");
+  assert.equal((await deadline("2000-01-01")).status, 303);
+  assert.equal((await request(roomContent, { cookie: renewed })).status, 404);
+  assert.equal(await (await renewRoom(roomEmail)).text(), genericResponse);
+  assert.equal(
+    (
+      await request(externalRoom + "/access/verify", {
+        method: "POST",
+        body: { key: pendingRoomKey },
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await deadline("")).status, 303);
+  assert.equal((await request(roomContent, { cookie: renewed })).status, 200);
+  assert.equal((await roomPost(roomPath + "/archive")).status, 303);
+  assert.equal((await request(roomContent, { cookie: renewed })).status, 404);
+  const nextRoom = await request(roomsPath, {
+    method: "POST",
+    cookie: alice.cookie,
+    body: { name: "Next room" },
+    headers: { "HX-Request": "true" },
+  });
+  assert.equal(nextRoom.status, 200);
+  const nextRoomPage = await request(nextRoom.headers.get("HX-Redirect"), {
+    cookie: alice.cookie,
+  });
+  assert.equal(nextRoomPage.status, 200);
+  assert.match(
+    await nextRoomPage.text(),
+    /Add a document, then invite your client by email/,
   );
   const linkResponse = await request(doc + "/links", {
     method: "POST",

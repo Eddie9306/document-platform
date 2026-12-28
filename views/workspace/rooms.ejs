@@ -1,0 +1,56 @@
+<%
+  const active = rooms.filter(room => !room.archivedAt).length;
+  const manager = access.role !== 'Member';
+  const canCreate = manager && active < limits.rooms;
+  const today = new Date().toISOString().slice(0, 10);
+%>
+<div class="room-directory">
+  <div class="heading">
+    <div>
+      <h1>Client rooms</h1>
+      <p>One private space for each client’s shared documents.</p>
+    </div>
+    <% if (canCreate && rooms.length) { %>
+      <%- include('../components/action', { primary: true, url: base + '/rooms/modals/create', icon: 'plus', label: 'Create room' }) %>
+    <% } %>
+  </div>
+
+  <% if (!rooms.length && canCreate) { %>
+    <section class="room-onboarding">
+      <div class="room-symbol"><%- include('../components/icon', {name:'folder-closed'}) %></div>
+      <h2>Create your first client room</h2>
+      <p>Start with a client or project name. You’ll choose documents and invite people inside the room.</p>
+      <form method="post" action="<%= base %>/rooms" hx-post="<%= base %>/rooms">
+        <label for="first-room-name">Room name</label>
+        <div class="room-input-row">
+          <input id="first-room-name" name="name" required maxlength="100" placeholder="e.g. Acme project review">
+          <button class="btn primary" type="submit">Create room</button>
+        </div>
+      </form>
+    </section>
+  <% } else if (!rooms.length) { %>
+    <p class="empty">Your workspace has no rooms yet. An owner or admin can create one.</p>
+  <% } else { %>
+    <div class="room-list-heading">
+      <h2>Your rooms</h2>
+      <small><%= active %> of <%= limits.rooms %> active</small>
+    </div>
+    <% if (manager && !canCreate) { %><p class="room-capacity">Archive an active room to make space for another.</p><% } %>
+    <ul class="room-list">
+      <% for (const room of rooms) {
+        const ended = room.accessEndDate && room.accessEndDate.toISOString().slice(0, 10) < today;
+        const state = room.archivedAt ? 'Archived' : ended ? 'Access ended' : room._count.recipients ? 'Shared' : 'Private';
+      %>
+        <li><a href="<%= base %>/rooms/<%= room.id %>" class="room-list-link">
+          <span class="room-symbol"><%- include('../components/icon', { name: 'folder-closed' }) %></span>
+          <span class="room-list-name">
+            <strong><%= room.name %></strong>
+            <small><%= room._count.documents %> <%= room._count.documents === 1 ? 'document' : 'documents' %> · <%= room._count.recipients %> <%= room._count.recipients === 1 ? 'recipient' : 'recipients' %></small>
+          </span>
+          <span class="room-state"><%= state %></span>
+          <%- include('../components/icon', { name: 'chevron-right' }) %>
+        </a></li>
+      <% } %>
+    </ul>
+  <% } %>
+</div>

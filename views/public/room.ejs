@@ -1,0 +1,25 @@
+<%- include('../components/head', {title: 'Private client room'}) %>
+<body><main class="mx-auto max-w-2xl p-6">
+  <section class="panel formpanel">
+    <% if (room) { %>
+      <h1><%= room.name %></h1><h2>Shared documents</h2>
+      <% if (!room.documents.length) { %><p>No documents shared yet.</p><% } %>
+      <% for (const {document} of room.documents) { %>
+        <a class="textlink" href="/room/<%= id %>/documents/<%= document.id %>/content"><%= document.name %></a>
+      <% } %>
+    <% } else if (key) { %>
+      <h1>Private room invitation</h1>
+      <form method="post" action="/room/<%= id %>/access/verify">
+        <input type="hidden" name="key" value="<%= key %>"><button class="btn primary">Confirm and open room</button>
+      </form>
+      <a class="textlink" href="/room/<%= id %>">Request a fresh verification link</a>
+    <% } else { %>
+      <h1>Verify your room access</h1>
+      <% if (locals.sent) { %><p role="status">If this address has access, check your inbox for a verification link. Allow a minute before requesting another.</p><% } %>
+      <form method="post" action="/room/<%= encodeURIComponent(id) %>/access">
+        <label>Invited email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+        <button class="btn primary">Send verification link</button>
+      </form>
+    <% } %>
+  </section>
+</main></body></html>

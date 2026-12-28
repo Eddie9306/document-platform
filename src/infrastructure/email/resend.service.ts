@@ -78,22 +78,40 @@ export class ResendService {
     }
   }
 
-  async sendViewerVerification(email: string, linkToken: string, key: string) {
+  async sendViewerVerification(
+    email: string,
+    linkToken: string,
+    key: string,
+    target: "document" | "room" = "document",
+  ) {
     try {
       const url = new URL(
-        "/view/" + linkToken + "/access/verify",
+        (target === "room" ? "/room/" : "/view/") +
+          linkToken +
+          "/access/verify",
         process.env.PUBLIC_APP_URL,
       );
       url.searchParams.set("key", key);
-      const subject = "Verify your email to open a document";
+      const roomUrl =
+        target === "room" ? new URL("/room/" + linkToken, url).href : null;
+      const subject =
+        target === "room"
+          ? "Your private room invitation"
+          : "Verify your email to open a document";
       const instructions =
-        "Open the link below and confirm to view the shared document.";
+        target === "room"
+          ? "Open the invitation and confirm your email to view the private client room."
+          : "Open the link below and confirm to view the shared document.";
       const html = await renderFile(
         join(process.cwd(), "views/emails/account-link.ejs"),
         {
+          roomUrl,
           url: url.href,
           subject,
-          heading: "Verify document access",
+          heading:
+            target === "room"
+              ? "Open your client room"
+              : "Verify document access",
           instructions,
           expires: "15 minutes",
           action: "Review access",
@@ -103,7 +121,10 @@ export class ResendService {
         email,
         "viewer verification",
         subject,
-        instructions + "\n\n" + url.href,
+        instructions +
+          (roomUrl ? "\nReturn to this room: " + roomUrl : "") +
+          "\n\n" +
+          url.href,
         html,
       );
     } catch {

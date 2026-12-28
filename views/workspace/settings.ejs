@@ -152,6 +152,8 @@
 <section class="panel formpanel">
   <h2><%= price.name %> plan</h2>
   <p><%= money(price.baseCents) %> USD per workspace per month</p>
+  <h3>Client rooms</h3>
+  <p><%= rooms %> of <%= limits.rooms %> active rooms</p>
   <h3>Documents and storage</h3>
   <p><%= usage.documents %> of <%= limits.documents %> documents</p>
   <p><%= (usage.storage / MiB).toLocaleString('en-US',{maximumFractionDigits:2}) %> MiB of <%= limits.storage / GiB %> GiB storage · <%= limits.fileSize / MiB %> MiB per file</p>

@@ -1,5 +1,6 @@
 <%
   const titles = {
+    room: 'Create a client room',
     share: link ? 'Edit share link' : 'Create share link',
     upload: 'Upload document',
     folder: 'New folder',
@@ -9,6 +10,7 @@
     revoke: 'Revoke link'
   };
   const urls = {
+    room: '/rooms',
     share: link ? '/links/' + link.id : '/documents/' + (doc?.id || s.docs[0]?.id) + '/links',
     upload: '/documents/uploads',
     folder: '/folders',
@@ -50,6 +52,12 @@
             <option value="<%= d.id %>"><%= d.name %></option>
           <% } %>
         </select>
+      </label>
+    <% } %>
+    <% if (kind === 'room') { %>
+      <p id="room-name-hint">Choose a name your client will recognize. After creation, add documents and invite recipients.</p>
+      <label>Room name
+        <input name="name" required maxlength="100" autofocus aria-describedby="room-name-hint" placeholder="e.g. Acme project review">
       </label>
     <% } %>
     <% if (kind === 'upload') { %>
@@ -149,6 +157,7 @@
         @click="$el.closest('dialog').close()"
       >Cancel</button>
       <button class="btn primary" type="submit"><%= ({
+        room: 'Create room',
         upload: 'Upload document',
         folder: 'Create folder',
         share: 'Save link',

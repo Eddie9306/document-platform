@@ -13,17 +13,17 @@ model User {
   auditEvents          AuditEvent[]
   sentInvitations      Invitation[]
   documents            Document[]
-  id                   String       @id @default(uuid()) @db.Uuid
-  email                String       @unique @db.VarChar(254)
-  name                 String       @db.VarChar(100)
-  pendingEmail         String?      @db.VarChar(254)
+  id                   String                 @id @default(uuid()) @db.Uuid
+  email                String                 @unique @db.VarChar(254)
+  name                 String                 @db.VarChar(100)
+  pendingEmail         String?                @db.VarChar(254)
   emailVerifiedAt      DateTime?
-  verificationDigest   String?      @unique @db.Char(64)
+  verificationDigest   String?                @unique @db.Char(64)
   verificationIssuedAt DateTime?
-  resetDigest          String?      @unique @db.Char(64)
+  resetDigest          String?                @unique @db.Char(64)
   resetIssuedAt        DateTime?
   passwordHash         String
-  createdAt            DateTime     @default(now())
+  createdAt            DateTime               @default(now())
   memberships          Membership[]
   sessions             Session[]
 }
@@ -35,6 +35,7 @@ enum Plan {
 }
 
 model Workspace {
+  rooms           ClientRoom[]
   auditEvents     AuditEvent[]
   plan            Plan                @default(FREE)
   additionalSeats Int                 @default(0)
@@ -170,6 +171,7 @@ model Folder {
 }
 
 model Document {
+  roomDocuments     RoomDocument[]
   lastOpenNoticeDay DateTime?      @db.Date
   shareLinks        ShareLink[]
   id                String         @id @default(uuid()) @db.Uuid
@@ -192,6 +194,7 @@ model Document {
   user              User           @relation(fields: [uploadedBy], references: [id])
   folder            Folder?        @relation(fields: [workspaceId, folderId], references: [workspaceId, id], onDelete: Restrict)
 
+  @@unique([workspaceId, id])
   @@index([workspaceId, folderId])
   @@index([status, leaseUntil])
   @@index([workspaceId, status, createdAt])
@@ -292,4 +295,41 @@ model AnalyticsDownload {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
+}
+
+model ClientRoom {
+  id          String          @id @default(uuid()) @db.Uuid
+  workspaceId String          @db.Uuid
+  name        String          @db.VarChar(100)
+  createdAt   DateTime        @default(now())
+  accessEndDate DateTime? @db.Date
+  archivedAt  DateTime?
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  documents   RoomDocument[]
+  recipients  RoomRecipient[]
+
+  @@unique([workspaceId, id])
+}
+
+model RoomDocument {
+  workspaceId String     @db.Uuid
+  roomId      String     @db.Uuid
+  documentId  String     @db.Uuid
+  room        ClientRoom @relation(fields: [workspaceId, roomId], references: [workspaceId, id], onDelete: Cascade)
+  document    Document   @relation(fields: [workspaceId, documentId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@id([roomId, documentId])
+  @@index([workspaceId, documentId])
+}
+
+model RoomRecipient {
+  roomId              String     @db.Uuid
+  email               String     @db.VarChar(254)
+  invitationDigest    String?    @unique @db.Char(64)
+  invitationExpiresAt DateTime?
+  sessionDigest       String?    @unique @db.Char(64)
+  sessionExpiresAt    DateTime?
+  room                ClientRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, email])
 }

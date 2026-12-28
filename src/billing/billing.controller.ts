@@ -19,13 +19,17 @@ export class BillingController {
   async billing(@Res() res: Response) {
     this.identity.manage(this.view.access);
     const { id, plan, additionalSeats } = this.view.access.workspace;
-    const [usage, seats] = await Promise.all([
+    const [usage, seats, rooms] = await Promise.all([
       documentUsage(this.db, id),
       this.db.membership.count({ where: { workspaceId: id } }),
+      this.db.clientRoom.count({
+        where: { workspaceId: id, archivedAt: null },
+      }),
     ]);
     return this.view.page(res, "Settings", "settings", {
       usage,
       seats,
+      rooms,
       capacity: seatCapacity(plan, additionalSeats),
       price: pricing[plan],
       total: monthlyCents(plan, additionalSeats),

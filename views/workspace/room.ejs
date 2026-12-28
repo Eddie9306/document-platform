@@ -1,0 +1,70 @@
+<% const url = base + '/rooms/' + room.id;
+   const manage = access.role !== 'Member' && !room.archivedAt;
+   const tab = !manage ? "documents" : locals.invitationError ? "people" : ["people", "settings"].includes(q.tab) ? q.tab : "documents";
+   const attached = new Set(room.documents.map(ref => ref.document.id));
+   const available = s.docs.filter(doc => doc.status === 'READY' && !attached.has(doc.id)); %>
+<div class="heading"><div><a class="textlink" href="<%= base %>/rooms">Client rooms</a>
+  <h1><%= room.name %></h1>
+  <% if (room.archivedAt) { %><p>Archived</p>
+  <% } else if (manage && !room.recipients.length) { %><p><%= attached.size ? 'Your documents are ready. Invite a recipient to share this room.' : 'Add a document, then invite your client by email.' %></p><% } %></div></div>
+<% if (manage) { %>
+  <nav class="tabs" aria-label="Room navigation">
+    <% for (const [key, label] of [['documents','Documents'],['people','People'],['settings','Settings']]) { %>
+      <a href="<%= url %>?tab=<%= key %>" class="<%= key === tab ? 'selected' : '' %>" <%- key === tab ? 'aria-current="page"' : '' %>><%= label %></a>
+    <% } %>
+  </nav>
+<% } %>
+<% if (tab === 'documents') { %>
+<div class="room-work-area">
+<section class="panel formpanel">
+  <h2>Shared documents</h2>
+  <% if (!room.documents.length) { %><p>This room has no documents yet.</p><% } %>
+  <% for (const { document } of room.documents) { %>
+    <div class="sectiontitle"><a class="textlink" href="<%= base %>/documents/<%= document.id %>"><%= document.name %></a>
+    <% if (manage) { %>
+      <form method="post" action="<%= url %>/documents/<%= document.id %>/remove"><button class="btn">Remove</button></form>
+    <% } %></div>
+  <% } %>
+  <% if (manage && available.length) { %>
+    <form method="post" action="<%= url %>/documents">
+      <label>Workspace document<select name="documentId" required>
+        <option value="" disabled selected>Choose a document</option>
+        <% for (const doc of available) { %><option value="<%= doc.id %>"><%= doc.name %></option><% } %>
+      </select></label>
+      <button class="btn <%= attached.size ? '' : 'primary' %>">Add document</button>
+    </form>
+  <% } else if (manage && !attached.size) { %><a class="btn primary" href="<%= base %>/documents">Go to document library</a><% } %>
+</section>
+<% if (manage && attached.size) { %>
+  <a class="textlink" href="<%= url %>?tab=people">Manage recipient access →</a>
+<% } %>
+</div>
+<% } else if (tab === 'people') { %>
+<section class="panel formpanel"><h2>Invite recipients</h2>
+  <% if (access.user.emailVerifiedAt) { %>
+  <form method="post" action="<%= url %>/invitations">
+    <% if (locals.invitationError) { %><p role="alert"><%= invitationError %></p><% } %>
+    <label>Recipient email<input type="email" name="email" maxlength="254" value="<%= locals.invitationEmail || '' %>" required></label>
+    <p>Invited recipients can view all documents in this room.</p><button class="btn <%= attached.size ? 'primary' : '' %>">Send invitation</button>
+  </form>
+  <% } else { %><p>Verify your account email to invite recipients.</p><% } %>
+  <% for (const recipient of room.recipients) { %>
+    <form method="post" action="<%= url %>/access/revoke">
+      <input type="hidden" name="email" value="<%= recipient.email %>">
+      <span><%= recipient.email %></span> <button class="btn">Revoke access</button>
+    </form>
+  <% } %>
+</section>
+<% } else { %>
+<section class="panel formpanel"><h2>Room settings</h2>
+  <form method="post" action="<%= url %>/access/end-date">
+    <label>Last day of recipient access (UTC)<input type="date" name="date" value="<%= room.accessEndDate?.toISOString().slice(0,10) || '' %>"></label>
+    <p>Leave blank to allow access until revocation or archive.</p>
+    <button class="btn">Save closing date</button>
+  </form>
+  <hr>
+  <details><summary>Archive room</summary>
+  <p>Archiving ends all recipient access and frees one room on your plan.</p>
+  <form method="post" action="<%= url %>/archive"><button class="btn">Archive room</button></form>
+</details></section>
+<% } %>
