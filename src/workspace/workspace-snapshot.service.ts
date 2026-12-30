@@ -29,7 +29,11 @@ export class WorkspaceSnapshotService {
   private async documents(workspaceId: string) {
     const [docs, folders] = await Promise.all([
       this.db.document.findMany({
-        where: { workspaceId, status: { notIn: ["DELETED", "UPLOADING"] } },
+        where: {
+          workspaceId,
+          requestItemId: null,
+          status: { notIn: ["DELETED", "UPLOADING"] },
+        },
         select: {
           id: true,
           folderId: true,

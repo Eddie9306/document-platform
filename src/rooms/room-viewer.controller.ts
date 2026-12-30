@@ -21,6 +21,8 @@ import type { Request, Response } from "express";
 import { DocumentsService } from "../documents/documents.service";
 import { RoomsService, roomSessionLifetime } from "./rooms.service";
 
+import { RoomRequestsService } from "./room-requests.service";
+
 @Catch(BadRequestException, ForbiddenException, NotFoundException)
 class RoomUnavailable implements ExceptionFilter {
   catch(error: HttpException, host: ArgumentsHost) {
@@ -39,6 +41,7 @@ export class RoomViewerController {
   constructor(
     private readonly rooms: RoomsService,
     private readonly documents: DocumentsService,
+    private readonly requests: RoomRequestsService,
   ) {}
   @Get("access/verify")
   review(
@@ -85,7 +88,49 @@ export class RoomViewerController {
     @Res() res: Response,
   ) {
     const room = await this.rooms.shared(id, req.headers.cookie);
-    return res.render("public/room", { id, room, key: null });
+    return res.render("public/room", {
+      id,
+      room,
+      key: null,
+      showRequests: req.query.tab === "requests",
+      requests:
+        req.query.tab === "requests"
+          ? await this.requests.assigned(id, req.headers.cookie)
+          : [],
+    });
+  }
+  @Post("items/:item/uploads")
+  async upload(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("item", ParseUUIDPipe) item: string,
+    @Body() body: { filename?: string; size?: number },
+    @Req() req: Request,
+  ) {
+    return this.requests.begin(id, item, req.headers.cookie, body);
+  }
+  @Post("items/:item/:doc/complete")
+  async complete(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("item", ParseUUIDPipe) item: string,
+    @Param("doc", ParseUUIDPipe) doc: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    await this.requests.complete(id, item, doc, req.headers.cookie);
+    return res
+      .set("HX-Redirect", "/room/" + id + "?tab=requests")
+      .sendStatus(200);
+  }
+  @Get("submissions/:doc/content")
+  async submission(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("doc", ParseUUIDPipe) doc: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return res
+      .type("application/pdf")
+      .send(await this.requests.visitorFile(id, doc, req.headers.cookie));
   }
   @Get("documents/:doc/content")
   async content(

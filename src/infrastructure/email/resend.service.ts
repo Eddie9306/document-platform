@@ -166,6 +166,44 @@ export class ResendService {
     }
   }
 
+  async sendRequestNotice(
+    email: string,
+    roomId: string,
+    requestId: string,
+    reminder: boolean,
+  ) {
+    const url = new URL(
+      "/room/" + roomId + "?tab=requests",
+      process.env.PUBLIC_APP_URL,
+    ).href;
+    const subject = reminder
+      ? "Reminder: documents are due"
+      : "You have a document request";
+    const instructions = reminder
+      ? "Your room has an outstanding document request. Open Requests to see which PDFs are still needed."
+      : "Your team has requested documents. Open your private room and select Requests to see your checklist.";
+    const html = await renderFile(
+      join(process.cwd(), "views/emails/account-link.ejs"),
+      {
+        url,
+        subject,
+        heading: subject,
+        instructions,
+        expires: null,
+        footer: "This email concerns a request assigned to you.",
+        action: "Open client room",
+      },
+    );
+    return this.deliver(
+      email,
+      "document request",
+      subject,
+      instructions + "\n\n" + url,
+      html,
+      (reminder ? "request-due/" : "request-open/") + requestId,
+    );
+  }
+
   async sendDocumentOpened(
     email: string,
     name: string,

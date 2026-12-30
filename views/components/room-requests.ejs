@@ -1,0 +1,62 @@
+<% if (staff && manage) { %>
+  <section class="panel formpanel">
+    <h2>Request documents</h2>
+    <% if (!room.recipients.length) { %>
+      <p><a class="textlink" href="<%= url %>?tab=people">Invite a recipient</a> to assign a request.</p>
+    <% } else { %>
+      <form action="<%= url %>/requests" hx-post="<%= url %>/requests" method="post">
+        <label>Request title<input name="title" maxlength="100" required></label>
+        <label>Assigned recipient<select name="email" required>
+          <option value="">Choose a recipient</option>
+          <% for (const r of room.recipients) { %><option><%= r.email %></option><% } %>
+        </select></label>
+        <label>Required PDFs (one per line)<textarea name="items" rows="4" maxlength="2500" required></textarea></label>
+        <label>Due date (optional)<input name="dueDate" type="date"></label>
+        <div class="actions"><button class="btn primary" name="action" value="open">Open request</button>
+          <button class="btn" name="action" value="draft">Save draft</button></div>
+      </form>
+    <% } %>
+  </section>
+<% } %>
+<h2><%= staff ? 'Room requests' : 'Your requests' %></h2>
+<% if (!requests.length) { %><p>No requests yet.</p><% } %>
+<% for (const request of requests) { %>
+  <section class="panel formpanel">
+    <h3><%= request.title %></h3>
+    <p><%= request.status.toLowerCase() %><% if (staff) { %> · <%= request.email %><% } %><% if (request.dueDate) { %> · Due <%= request.dueDate.toISOString().slice(0,10) %><% } %></p>
+    <ul>
+      <% for (const item of request.items) {
+        const doc=item.documents[0];
+        const uploading=doc?.status==='UPLOADING' && Date.now()-doc.createdAt.getTime()<600000;
+        const ready=doc?.status==='READY';
+        const retry=!doc || doc.review==='REJECTED' || doc.status==='FAILED' || (doc.status==='UPLOADING' && !uploading);
+        const status=doc?.review==='APPROVED'?'Approved':doc?.review==='REJECTED'?'Changes requested':ready?'Received':doc?.status==='PROCESSING'?'Checking PDF':doc?.status==='FAILED'?'Invalid PDF':uploading?'Upload in progress':'Pending';
+      %>
+        <li class="py-3 border-b">
+          <strong><%= item.label %></strong> · <%= status %>
+          <% if (ready) { %><p><a class="textlink" href="<%= url %>/submissions/<%= doc.id %>/content"><%= doc.filename %></a></p><% } %>
+          <% if (doc?.reviewNote) { %><p><%= doc.reviewNote %></p><% } %>
+          <% if (!staff && request.status==='OPEN' && retry) { %>
+            <form data-upload-url="<%= url %>/items/<%= item.id %>/uploads">
+              <label>PDF for <%= item.label %><input type="file" name="file" required accept=".pdf,application/pdf"></label>
+              <button type="submit" class="btn">Submit PDF</button><p role="status"></p>
+            </form>
+          <% } %>
+          <% if (staff && manage && request.status==='OPEN' && ready && !doc.review) { %>
+            <form action="<%= url %>/submissions/<%= doc.id %>/review" hx-post="<%= url %>/submissions/<%= doc.id %>/review" method="post">
+              <label>Correction note (required for changes)<input name="note" maxlength="500"></label>
+              <div class="actions"><button class="btn primary" name="action" value="approve">Approve</button>
+                <button class="btn" name="action" value="reject">Request changes</button></div>
+            </form>
+          <% } %>
+        </li>
+      <% } %>
+    </ul>
+    <% if (staff && manage && ['OPEN','DRAFT'].includes(request.status)) { %>
+      <form action="<%= url %>/requests/<%= request.id %>/state" hx-post="<%= url %>/requests/<%= request.id %>/state" method="post"><div class="actions">
+        <% if(request.status==='DRAFT') { %><button class="btn primary" name="action" value="open">Open request</button><% } %>
+        <button class="btn" name="action" value="cancel">Cancel request</button>
+      </div></form>
+    <% } %>
+  </section>
+<% } %>

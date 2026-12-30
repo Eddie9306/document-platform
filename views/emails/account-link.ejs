@@ -49,7 +49,7 @@
                 </p>
               </td>
             </tr>
-            <tr><td style="padding:16px 2px;color:#636871;font-size:13px;line-height:20px;"><%= expires ? 'If you didn’t request this email, you can ignore it.' : 'You receive at most one opening notification per document each day.' %></td></tr>
+            <tr><td style="padding:16px 2px;color:#636871;font-size:13px;line-height:20px;"><%= locals.footer || (expires ? 'If you didn’t request this email, you can ignore it.' : 'You receive at most one opening notification per document each day.') %></td></tr>
           </table>
           <!--[if mso]></td></tr></table><![endif]-->
         </td>

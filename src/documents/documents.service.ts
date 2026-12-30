@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -29,6 +30,10 @@ function uuid(value: string) {
 }
 function prefix(doc: Pick<Document, "workspaceId" | "id">) {
   return doc.workspaceId + "/" + doc.id + "/";
+}
+export interface SubmissionUpload {
+  itemId: string;
+  authorize: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 const cleanupDelay = reservationLifetime;
 @Injectable()
@@ -108,8 +113,9 @@ export class DocumentsService
   }
   async begin(
     workspaceId: string,
-    uploadedBy: string,
+    uploadedBy: string | null,
     body: { filename?: string; size?: number; folder?: string },
+    submission?: SubmissionUpload,
   ) {
     const filename = field(body?.filename, "filename", 255);
     const format = extname(filename).slice(1).toLowerCase();
@@ -119,6 +125,8 @@ export class DocumentsService
       Array.from(filename).some((char) => char.charCodeAt(0) < 32)
     )
       throw new BadRequestException("Choose a PDF, Word or PowerPoint file.");
+    if (submission && format !== "pdf")
+      throw new BadRequestException("Choose a PDF file.");
     const size = body.size;
     if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1)
       throw new BadRequestException(
@@ -127,6 +135,7 @@ export class DocumentsService
     const folderId = await this.folder(workspaceId, body.folder);
     const doc = await this.db.$transaction(async (tx) => {
       await lockWorkspace(tx, workspaceId);
+      if (submission) await submission.authorize(tx);
       const { plan } = await tx.workspace.findUniqueOrThrow({
         where: { id: workspaceId },
         select: { plan: true },
@@ -140,6 +149,7 @@ export class DocumentsService
         data: {
           workspaceId,
           uploadedBy,
+          requestItemId: submission?.itemId,
           folderId,
           name: filename.slice(0, 100),
           filename,
@@ -163,15 +173,29 @@ export class DocumentsService
       throw error;
     }
   }
-  private async find(workspaceId: string, id: string) {
+  private async find(
+    workspaceId: string,
+    id: string,
+    requestItemId: string | null = null,
+  ) {
     const doc = await this.db.document.findFirst({
-      where: { workspaceId, id: uuid(id), status: { not: "DELETED" } },
+      where: {
+        workspaceId,
+        id: uuid(id),
+        requestItemId,
+        status: { not: "DELETED" },
+      },
     });
     if (!doc) throw new NotFoundException();
     return doc;
   }
-  async complete(workspaceId: string, id: string, uploadedBy: string) {
-    const doc = await this.find(workspaceId, id);
+  async complete(
+    workspaceId: string,
+    id: string,
+    uploadedBy: string | null,
+    submission?: SubmissionUpload,
+  ) {
+    const doc = await this.find(workspaceId, id, submission?.itemId);
     if (doc.uploadedBy !== uploadedBy) throw new NotFoundException();
     if (doc.status !== "UPLOADING") return;
     if (doc.createdAt.getTime() <= Date.now() - reservationLifetime)
@@ -186,21 +210,27 @@ export class DocumentsService
     // Seal these bytes under a new key; the signed POST can only replace the staging object.
     const key = prefix(doc) + randomUUID() + ".original";
     await this.storage.put(key, bytes);
-    const saved = await this.db.$transaction(async (tx) => {
-      await lockWorkspace(tx, workspaceId);
-      return tx.document.updateMany({
-        where: {
-          id,
-          workspaceId,
-          status: "UPLOADING",
-          createdAt: { gt: new Date(Date.now() - reservationLifetime) },
-        },
-        data: { originalKey: key, status: "PROCESSING" },
+    const saved = await this.db
+      .$transaction(async (tx) => {
+        await lockWorkspace(tx, workspaceId);
+        if (submission) await submission.authorize(tx);
+        return tx.document.updateMany({
+          where: {
+            id,
+            workspaceId,
+            status: "UPLOADING",
+            createdAt: { gt: new Date(Date.now() - reservationLifetime) },
+          },
+          data: { originalKey: key, status: "PROCESSING" },
+        });
+      })
+      .catch(async (error) => {
+        if (error instanceof HttpException) await this.storage.remove(key);
+        throw error;
       });
-    });
     if (!saved.count) {
       await this.storage.remove(key);
-      const current = await this.find(workspaceId, id);
+      const current = await this.find(workspaceId, id, submission?.itemId);
       if (current.status === "UPLOADING")
         throw new ConflictException("Upload reservation expired.");
     }
@@ -224,7 +254,12 @@ export class DocumentsService
         await this.db.$transaction(async (tx) => {
           await lockWorkspace(tx, workspaceId);
           return tx.document.updateMany({
-            where: { workspaceId, id: uuid(id), status: { not: "DELETED" } },
+            where: {
+              workspaceId,
+              id: uuid(id),
+              requestItemId: null,
+              status: { not: "DELETED" },
+            },
             data: {
               status: "DELETED",
               folderId: null,
@@ -240,15 +275,20 @@ export class DocumentsService
     if (
       !(
         await this.db.document.updateMany({
-          where: { workspaceId, id: uuid(id), status: "FAILED" },
+          where: {
+            workspaceId,
+            id: uuid(id),
+            requestItemId: null,
+            status: "FAILED",
+          },
           data: { status: "PROCESSING", leaseUntil: null, error: null },
         })
       ).count
     )
       throw new ConflictException("Only failed previews can be retried.");
   }
-  async content(workspaceId: string, id: string) {
-    const doc = await this.find(workspaceId, id);
+  async content(workspaceId: string, id: string, itemId?: string) {
+    const doc = await this.find(workspaceId, id, itemId);
     if (doc.status !== "READY" || !doc.previewKey)
       throw new NotFoundException();
     return this.storage.get(

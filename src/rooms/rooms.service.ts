@@ -26,7 +26,7 @@ const documents = {
 };
 export const roomSessionLifetime = 24 * 3600_000;
 
-function openRoom() {
+export function openRoom() {
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   return {
@@ -78,7 +78,7 @@ export class RoomsService {
     return room;
   }
 
-  private async manage(
+  async manage(
     tx: Prisma.TransactionClient,
     access: WorkspaceAccess,
     roomId?: string,
@@ -147,6 +147,10 @@ export class RoomsService {
         where: { workspaceId_id: { workspaceId, id: roomId } },
         data: { archivedAt: new Date() },
       });
+      await tx.documentRequest.updateMany({
+        where: { roomId, status: { in: ["DRAFT", "OPEN"] } },
+        data: { status: "CANCELED" },
+      });
       await tx.roomRecipient.deleteMany({ where: { roomId } });
     });
   }
@@ -163,7 +167,12 @@ export class RoomsService {
       if (!add) return tx.roomDocument.deleteMany({ where: data });
       if (
         !(await tx.document.findFirst({
-          where: { id: documentId, workspaceId, status: "READY" },
+          where: {
+            id: documentId,
+            workspaceId,
+            requestItemId: null,
+            status: "READY",
+          },
           select: { id: true },
         }))
       )
@@ -244,6 +253,10 @@ export class RoomsService {
     const email = emailAddress(input);
     return this.db.$transaction(async (tx) => {
       await this.manage(tx, access, roomId);
+      await tx.documentRequest.updateMany({
+        where: { roomId, email, status: { in: ["DRAFT", "OPEN"] } },
+        data: { status: "CANCELED" },
+      });
       return tx.roomRecipient.deleteMany({ where: { roomId, email } });
     });
   }
@@ -285,6 +298,19 @@ export class RoomsService {
         sessionExpiresAt: { gt: new Date() },
       },
     };
+  }
+
+  async verifiedRecipient(
+    db: Prisma.TransactionClient,
+    roomId: string,
+    cookie?: string,
+  ) {
+    const grant = await db.roomRecipient.findFirst({
+      where: { roomId, room: openRoom(), ...this.recipient(cookie).some },
+      select: { grantId: true, room: { select: { workspaceId: true } } },
+    });
+    if (!grant) throw new ForbiddenException();
+    return grant;
   }
 
   async shared(roomId: string, cookie?: string) {

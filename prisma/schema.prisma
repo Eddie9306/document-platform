@@ -171,30 +171,35 @@ model Folder {
 }
 
 model Document {
+  requestItemId     String?           @db.Uuid
+  requestItem       RequestItem?      @relation(fields: [workspaceId, requestItemId], references: [workspaceId, id], onDelete: Restrict)
+  review            SubmissionReview?
+  reviewNote        String?           @db.VarChar(500)
   roomDocuments     RoomDocument[]
-  lastOpenNoticeDay DateTime?      @db.Date
+  lastOpenNoticeDay DateTime?         @db.Date
   shareLinks        ShareLink[]
-  id                String         @id @default(uuid()) @db.Uuid
-  workspaceId       String         @db.Uuid
-  uploadedBy        String         @db.Uuid
-  folderId          String?        @db.Uuid
-  name              String         @db.VarChar(100)
-  filename          String         @db.VarChar(255)
-  format            String         @db.VarChar(4)
+  id                String            @id @default(uuid()) @db.Uuid
+  workspaceId       String            @db.Uuid
+  uploadedBy        String?           @db.Uuid
+  folderId          String?           @db.Uuid
+  name              String            @db.VarChar(100)
+  filename          String            @db.VarChar(255)
+  format            String            @db.VarChar(4)
   size              Int
   pages             Int?
-  status            DocumentStatus @default(UPLOADING)
-  staged            Boolean        @default(true)
+  status            DocumentStatus    @default(UPLOADING)
+  staged            Boolean           @default(true)
   originalKey       String?
   previewKey        String?
   leaseUntil        DateTime?
   error             String?
-  createdAt         DateTime       @default(now())
-  workspace         Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user              User           @relation(fields: [uploadedBy], references: [id])
-  folder            Folder?        @relation(fields: [workspaceId, folderId], references: [workspaceId, id], onDelete: Restrict)
+  createdAt         DateTime          @default(now())
+  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user              User?             @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+  folder            Folder?           @relation(fields: [workspaceId, folderId], references: [workspaceId, id], onDelete: Restrict)
 
   @@unique([workspaceId, id])
+  @@index([requestItemId, createdAt])
   @@index([workspaceId, folderId])
   @@index([status, leaseUntil])
   @@index([workspaceId, status, createdAt])
@@ -298,15 +303,16 @@ model AnalyticsDownload {
 }
 
 model ClientRoom {
-  id          String          @id @default(uuid()) @db.Uuid
-  workspaceId String          @db.Uuid
-  name        String          @db.VarChar(100)
-  createdAt   DateTime        @default(now())
-  accessEndDate DateTime? @db.Date
-  archivedAt  DateTime?
-  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  documents   RoomDocument[]
-  recipients  RoomRecipient[]
+  requests      DocumentRequest[]
+  id            String            @id @default(uuid()) @db.Uuid
+  workspaceId   String            @db.Uuid
+  name          String            @db.VarChar(100)
+  createdAt     DateTime          @default(now())
+  accessEndDate DateTime?         @db.Date
+  archivedAt    DateTime?
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  documents     RoomDocument[]
+  recipients    RoomRecipient[]
 
   @@unique([workspaceId, id])
 }
@@ -323,6 +329,7 @@ model RoomDocument {
 }
 
 model RoomRecipient {
+  grantId             String     @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   roomId              String     @db.Uuid
   email               String     @db.VarChar(254)
   invitationDigest    String?    @unique @db.Char(64)
@@ -332,4 +339,50 @@ model RoomRecipient {
   room                ClientRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@id([roomId, email])
+}
+
+enum RequestState {
+  DRAFT
+  OPEN
+  CANCELED
+  COMPLETED
+}
+
+enum SubmissionReview {
+  APPROVED
+  REJECTED
+}
+
+model DocumentRequest {
+  openingNoticeAt DateTime?
+  reminderAt      DateTime?
+  id              String        @id @default(uuid()) @db.Uuid
+  workspaceId     String        @db.Uuid
+  roomId          String        @db.Uuid
+  room            ClientRoom    @relation(fields: [workspaceId, roomId], references: [workspaceId, id], onDelete: Cascade)
+  // Keep the original assignment when a recipient is revoked and later reinvited.
+  grantId         String        @db.Uuid
+  email           String        @db.VarChar(254)
+  title           String        @db.VarChar(100)
+  dueDate         DateTime?     @db.Date
+  status          RequestState  @default(DRAFT)
+  createdAt       DateTime      @default(now())
+  items           RequestItem[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, status])
+  @@index([roomId, grantId])
+}
+
+model RequestItem {
+  id          String          @id @default(uuid()) @db.Uuid
+  workspaceId String          @db.Uuid
+  requestId   String          @db.Uuid
+  request     DocumentRequest @relation(fields: [workspaceId, requestId], references: [workspaceId, id], onDelete: Cascade)
+  label       String          @db.VarChar(120)
+  position    Int
+  documents   Document[]
+
+  @@unique([workspaceId, id])
+  @@unique([requestId, position])
 }

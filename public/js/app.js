@@ -113,10 +113,14 @@ document.addEventListener("submit", async (event) => {
       body: JSON.stringify({
         filename: file.name,
         size: file.size,
-        folder: form.elements.folder.value,
+        folder: form.elements.folder?.value,
       }),
     });
-    if (!start.ok) throw Error((await start.json()).message);
+    if (!start.ok)
+      throw Error(
+        (await start.json().catch(() => null))?.message ||
+          "Upload is unavailable. Refresh the room and check your access.",
+      );
     const { id, upload } = await start.json();
     const data = new FormData();
     for (const [key, value] of Object.entries(upload.fields))

@@ -21,7 +21,13 @@ export async function documentUsage(
 }
 
 export function checkQuota(
-  resource: "documents" | "storage" | "fileSize" | "seats" | "rooms",
+  resource:
+    | "documents"
+    | "storage"
+    | "fileSize"
+    | "seats"
+    | "rooms"
+    | "requests",
   used: number,
   limit: number,
   requested: number,
@@ -39,7 +45,9 @@ export function checkQuota(
         ? "Contact the workspace owner about seat capacity."
         : resource === "rooms"
           ? "Archive an active room to free capacity."
-          : "Free capacity in this workspace before uploading.";
+          : resource === "requests"
+            ? "Close an open request to free capacity."
+            : "Free capacity in this workspace before uploading.";
   throw new ConflictException({
     code: "QUOTA_EXCEEDED",
     resource,

@@ -100,7 +100,12 @@ export class SharingService {
     const settings = await this.settings(body);
     await this.db.$transaction(async (tx) => {
       const doc = await tx.document.findFirst({
-        where: { id: documentId, workspaceId, status: "READY" },
+        where: {
+          id: documentId,
+          workspaceId,
+          requestItemId: null,
+          status: "READY",
+        },
         select: { id: true },
       });
       if (!doc) throw new NotFoundException();

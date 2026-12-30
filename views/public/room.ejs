@@ -2,10 +2,18 @@
 <body><main class="mx-auto max-w-2xl p-6">
   <section class="panel formpanel">
     <% if (room) { %>
-      <h1><%= room.name %></h1><h2>Shared documents</h2>
+      <h1><%= room.name %></h1>
+      <nav class="tabs" aria-label="Room navigation">
+        <a href="/room/<%= id %>" class="<%= showRequests ? '' : 'selected' %>">Documents</a>
+        <a href="/room/<%= id %>?tab=requests" class="<%= showRequests ? 'selected' : '' %>">Requests</a>
+      </nav>
+      <% if (showRequests) { %>
+        <%- include('../components/room-requests', {staff:false,url:'/room/'+id,requests}) %>
+      <% } else { %><h2>Shared documents</h2>
       <% if (!room.documents.length) { %><p>No documents shared yet.</p><% } %>
       <% for (const {document} of room.documents) { %>
         <a class="textlink" href="/room/<%= id %>/documents/<%= document.id %>/content"><%= document.name %></a>
+      <% } %>
       <% } %>
     <% } else if (key) { %>
       <h1>Private room invitation</h1>

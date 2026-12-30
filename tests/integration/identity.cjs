@@ -700,6 +700,233 @@ test("workspace identity, private document uploads and Office previews", async (
     ).status,
     404,
   );
+  // Requests remain private even between verified recipients in the same room.
+  const otherVisitorToken = require("node:crypto")
+    .randomBytes(32)
+    .toString("hex");
+  const otherVisitorCookie = "folio_room=" + otherVisitorToken;
+  await db.roomRecipient.create({
+    data: {
+      roomId,
+      email: "observer@example.test",
+      sessionDigest: require("node:crypto")
+        .createHash("sha256")
+        .update(otherVisitorToken)
+        .digest("hex"),
+      sessionExpiresAt: new Date(Date.now() + 600000),
+    },
+  });
+  const requestsPath = roomPath + "/requests";
+  const requestForm = {
+    email: roomEmail,
+    title: "Signed engagement",
+    items: "Signed agreement\nCertificate",
+    action: "draft",
+    dueDate: "2027-01-30",
+  };
+  assert.equal((await roomPost(requestsPath, requestForm)).status, 303);
+  const privateRequest = await db.documentRequest.findFirstOrThrow({
+    where: { roomId, title: requestForm.title },
+    include: { items: { orderBy: { position: "asc" } } },
+  });
+  const publicRequests = (cookie) =>
+    request(externalRoom + "?tab=requests", { cookie }).then((r) => r.text());
+  assert.ok(!(await publicRequests(roomVisitor)).includes(requestForm.title));
+  assert.equal(
+    (
+      await roomPost(requestsPath + "/" + privateRequest.id + "/state", {
+        action: "open",
+      })
+    ).status,
+    303,
+  );
+  assert.ok((await publicRequests(roomVisitor)).includes(requestForm.title));
+  assert.ok(
+    !(await publicRequests(otherVisitorCookie)).includes(requestForm.title),
+  );
+  assert.ok(
+    (
+      await (
+        await request(roomPath + "?tab=requests", { cookie: alice.cookie })
+      ).text()
+    ).includes(requestForm.title),
+  );
+  const {
+    RequestNoticesService,
+  } = require("./dist/rooms/request-notices.service");
+  const sentNotifications = [];
+  const requestNotices = new RequestNoticesService(db, {
+    sendRequestNotice: async (...args) => {
+      sentNotifications.push(args);
+      return true;
+    },
+  });
+  await Promise.all([requestNotices.process(), requestNotices.process()]);
+  assert.deepEqual(sentNotifications, [
+    [roomEmail, roomId, privateRequest.id, false],
+  ]);
+  await db.documentRequest.update({
+    where: { id: privateRequest.id },
+    data: { openingNoticeAt: new Date(0), dueDate: new Date(0) },
+  });
+  await Promise.all([requestNotices.process(), requestNotices.process()]);
+  assert.deepEqual(sentNotifications.slice(1), [
+    [roomEmail, roomId, privateRequest.id, true],
+  ]);
+  const itemPath = externalRoom + "/items/" + privateRequest.items[0].id;
+  const startSubmission = (cookie, filename, target = itemPath) =>
+    fetch(origin + target + "/uploads", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        Cookie: cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ filename, size: inputPDF.length }),
+    });
+  assert.equal(
+    (await startSubmission(otherVisitorCookie, "hidden.pdf")).status,
+    404,
+  );
+  assert.equal((await startSubmission(roomVisitor, "bad.doc")).status, 400);
+  const originals = await db.document.count({ where: { workspaceId } });
+  const submitPdf = async (target = itemPath) => {
+    const reserved = await startSubmission(roomVisitor, "contract.pdf", target);
+    assert.equal(reserved.status, 201);
+    const { id, upload } = await reserved.json();
+    const data = new FormData();
+    for (const [key, value] of Object.entries(upload.fields))
+      data.append(key, value);
+    data.append("file", new Blob([inputPDF]), "contract.pdf");
+    assert.ok((await fetch(upload.url, { method: "POST", body: data })).ok);
+    assert.equal(
+      (
+        await request(target + "/" + id + "/complete", {
+          method: "POST",
+          cookie: otherVisitorCookie,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await request(target + "/" + id + "/complete", {
+          method: "POST",
+          cookie: roomVisitor,
+        })
+      ).status,
+      200,
+    );
+    for (
+      let i = 0;
+      i < 100 &&
+      (await db.document.findUniqueOrThrow({ where: { id } })).status ===
+        "PROCESSING";
+      i++
+    )
+      await delay(100);
+    return id;
+  };
+  const firstSubmission = await submitPdf();
+  const submissionContent = "/submissions/" + firstSubmission + "/content";
+  assert.equal(
+    (await request(roomPath + submissionContent, { cookie: alice.cookie }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await request(externalRoom + submissionContent, { cookie: roomVisitor }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (
+      await request(externalRoom + submissionContent, {
+        cookie: otherVisitorCookie,
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await request(
+        alice.workspace + "/documents/" + firstSubmission + "/content",
+        { cookie: alice.cookie },
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (await roomPost(roomPath + "/documents", { documentId: firstSubmission }))
+      .status,
+    404,
+  );
+  assert.equal((await startSubmission(roomVisitor, "again.pdf")).status, 409);
+  assert.equal(
+    (
+      await roomPost(roomPath + "/submissions/" + firstSubmission + "/review", {
+        action: "reject",
+        note: "Please sign page two.",
+      })
+    ).status,
+    303,
+  );
+  assert.ok(
+    (await publicRequests(roomVisitor)).includes("Please sign page two."),
+  );
+  const revisedSubmission = await submitPdf();
+  assert.equal(
+    (
+      await roomPost(
+        roomPath + "/submissions/" + revisedSubmission + "/review",
+        { action: "approve" },
+      )
+    ).status,
+    303,
+  );
+  assert.equal(
+    (
+      await db.documentRequest.findUniqueOrThrow({
+        where: { id: privateRequest.id },
+      })
+    ).status,
+    "OPEN",
+  );
+  const checklist = await publicRequests(roomVisitor);
+  assert.match(checklist, /Approved/);
+  assert.match(checklist, /Pending/);
+  const certificate = await submitPdf(
+    externalRoom + "/items/" + privateRequest.items[1].id,
+  );
+  assert.equal(
+    (
+      await roomPost(roomPath + "/submissions/" + certificate + "/review", {
+        action: "approve",
+      })
+    ).status,
+    303,
+  );
+  assert.equal(
+    (
+      await db.documentRequest.findUniqueOrThrow({
+        where: { id: privateRequest.id },
+      })
+    ).status,
+    "COMPLETED",
+  );
+  assert.equal(
+    await db.document.count({ where: { workspaceId } }),
+    originals + 3,
+  );
+  for (let n = 0; n < 3; n++)
+    assert.equal(
+      (await roomPost(requestsPath, { ...requestForm, action: "open" })).status,
+      303,
+    );
+  await quotaError(
+    await roomPost(requestsPath, { ...requestForm, action: "open" }),
+    "requests",
+  );
   await roomPost(roomPath + "/documents/" + documentId + "/remove");
   assert.equal(
     (await request(roomContent, { cookie: roomVisitor })).status,

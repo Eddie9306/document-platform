@@ -147,7 +147,7 @@ export class ActivityService {
       where,
       select: { name: true, user: { select: { email: true } } },
     });
-    if (!recipient) return;
+    if (!recipient?.user) return;
     const claim = await this.db.document.updateMany({
       where: {
         ...where,

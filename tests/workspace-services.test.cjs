@@ -41,6 +41,7 @@ test("loading a workspace snapshot without history skips analytics and scopes do
   const snapshot = await service.load("studio", false);
   assert.deepEqual(docs.mock.calls[0].arguments[0].where, {
     workspaceId: "studio",
+    requestItemId: null,
     status: { notIn: ["DELETED", "UPLOADING"] },
   });
   assert.equal(folders.mock.calls[0].arguments[0].where.workspaceId, "studio");

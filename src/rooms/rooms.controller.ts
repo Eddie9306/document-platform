@@ -7,6 +7,7 @@ import {
   Headers,
   Get,
   Param,
+  Query,
   ParseUUIDPipe,
   Post,
   Res,
@@ -16,12 +17,15 @@ import { WorkspacePage } from "../workspace/workspace-page.decorator";
 import { WorkspaceViewService } from "../workspace/workspace-view.service";
 import { RoomsService } from "./rooms.service";
 
+import { RoomRequestsService } from "./room-requests.service";
+
 @WorkspacePage()
 @Controller("app/:workspace/rooms")
 export class RoomsController {
   constructor(
     private readonly view: WorkspaceViewService,
     private readonly rooms: RoomsService,
+    private readonly requests: RoomRequestsService,
   ) {}
   @Get()
   async index(@Res() res: Response) {
@@ -35,9 +39,19 @@ export class RoomsController {
     return this.view.modal(res, "room");
   }
   @Get(":id")
-  async detail(@Param("id", ParseUUIDPipe) id: string, @Res() res: Response) {
+  async detail(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Res() res: Response,
+    @Query("tab") tab?: string,
+  ) {
     const room = await this.rooms.detail(this.view.access.workspace.id, id);
-    return this.view.page(res, room.name, "room", { room });
+    return this.view.page(res, room.name, "room", {
+      room,
+      requests:
+        tab === "requests"
+          ? await this.requests.list(this.view.access, id)
+          : [],
+    });
   }
   @Post()
   async create(
@@ -49,6 +63,57 @@ export class RoomsController {
     if (hx === "true")
       return this.view.done(res, "/rooms/" + room.id, "Room created");
     return res.redirect(303, this.view.base + "/rooms/" + room.id);
+  }
+  private requestPage(res: Response, id: string) {
+    const path = this.view.base + "/rooms/" + id + "?tab=requests";
+    if (res.req.get("HX-Request"))
+      return res.set("HX-Redirect", path).sendStatus(200);
+    return res.redirect(303, path);
+  }
+  @Post(":id/requests")
+  async createRequest(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: Record<string, unknown>,
+    @Res() res: Response,
+  ) {
+    await this.requests.create(this.view.access, id, body);
+    return this.requestPage(res, id);
+  }
+  @Post(":id/requests/:request/state")
+  async changeRequest(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("request", ParseUUIDPipe) request: string,
+    @Body("action") action: unknown,
+    @Res() res: Response,
+  ) {
+    await this.requests.change(this.view.access, id, request, action);
+    return this.requestPage(res, id);
+  }
+  @Post(":id/submissions/:doc/review")
+  async review(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("doc", ParseUUIDPipe) doc: string,
+    @Body() body: Record<string, unknown>,
+    @Res() res: Response,
+  ) {
+    await this.requests.review(
+      this.view.access,
+      id,
+      doc,
+      body.action,
+      body.note,
+    );
+    return this.requestPage(res, id);
+  }
+  @Get(":id/submissions/:doc/content")
+  async submission(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("doc", ParseUUIDPipe) doc: string,
+    @Res() res: Response,
+  ) {
+    return res
+      .type("application/pdf")
+      .send(await this.requests.staffFile(this.view.access, id, doc));
   }
   @Post(":id/access/end-date")
   async endDate(
