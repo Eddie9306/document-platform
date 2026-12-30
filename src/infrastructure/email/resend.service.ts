@@ -166,6 +166,30 @@ export class ResendService {
     }
   }
 
+  async sendSharedLink(email: string, url: string) {
+    const subject = "A document was shared with you";
+    const instructions = "Open the secure link to access the document.";
+    const html = await renderFile(
+      join(process.cwd(), "views/emails/account-link.ejs"),
+      {
+        url,
+        subject,
+        heading: subject,
+        instructions,
+        expires: null,
+        footer: "A workspace member shared this link with your address.",
+        action: "Open document",
+      },
+    );
+    return this.deliver(
+      email,
+      "document share",
+      subject,
+      instructions + "\n\n" + url,
+      html,
+    );
+  }
+
   async sendRequestNotice(
     email: string,
     roomId: string,

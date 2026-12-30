@@ -83,16 +83,25 @@ document.addEventListener("htmx:responseError", (event) => {
   } else toast(message);
 });
 document.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-copy]");
-  if (button) {
+  const button = event.target.closest("[data-share-action]");
+  if (!button) return;
+  const input = document.getElementById("share-url");
+  if (!input) return;
+  if (button.dataset.shareAction === "native" && navigator.share) {
     try {
-      await navigator.clipboard.writeText(
-        new URL(button.dataset.copy, location.origin).href,
-      );
-      toast("Link copied");
-    } catch {
-      toast("Copy unavailable. Open the link and copy its address.");
+      await navigator.share({ url: input.value });
+      return;
+    } catch (error) {
+      if (error.name === "AbortError") return;
     }
+  }
+  try {
+    await navigator.clipboard.writeText(input.value);
+    toast("Link copied");
+  } catch {
+    input.focus();
+    input.select();
+    toast("Select Copy to copy the link.");
   }
 });
 

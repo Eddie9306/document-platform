@@ -1,0 +1,23 @@
+<a class="textlink" href="<%= base %>/documents/<%= sharedLink.doc %>">← Document details</a>
+<div class="heading"><div><h1>Share document</h1><p><%= documentName %></p></div></div>
+<section class="panel formpanel">
+  <h2><%= sharedLink.name %></h2>
+  <p><%= sharedLink.allowedEmails?.length ? 'Only verified recipients on the access list can open this link.' : sharedLink.email ? 'Visitors enter an email address to open this link.' : 'Anyone with the link can open it.' %>
+    <% if (sharedLink.secret) { %>A passphrase is required.<% } %>
+    <% if (sharedLink.expires) { %>Access ends on <%= sharedLink.expires %> (UTC).<% } %>
+  </p>
+  <label class="mt-4">Document link<input id="share-url" type="url" readonly value="<%= publicUrl %>"></label>
+  <div class="actions mt-3" x-data>
+    <button class="btn primary" data-share-action="copy">Copy link</button>
+    <a class="btn" href="https://wa.me/?text=<%= encodeURIComponent('Here is the document link: ' + publicUrl) %>" rel="noreferrer noopener" target="_blank">WhatsApp</a>
+    <button class="btn" data-share-action="native" x-cloak x-show="typeof navigator.share === 'function'">More sharing options</button>
+  </div>
+  <hr>
+  <h3>Share by email</h3>
+  <% if (access.user.emailVerifiedAt) { %>
+    <form hx-disabled-elt="find button" hx-post="<%= base %>/links/<%= sharedLink.id %>/email">
+      <label>Recipient email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+      <button class="btn">Send email</button>
+    </form>
+  <% } else { %><p>Verify your account email to send this link by email.</p><% } %>
+</section>

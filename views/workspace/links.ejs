@@ -4,7 +4,7 @@
       <h1>Share links</h1>
       <p>Manage visitor access across your documents.</p>
     </div>
-    <% if (s.docs.length) { %>
+    <% if (s.docs.some(d => d.status === 'READY')) { %>
       <%- include('../components/action', {
         primary: true,
         url: base + '/modals/share',
@@ -48,14 +48,9 @@
           </td>
           <td>
             <div class="actions">
-              <button
-                class="iconbtn"
-                data-copy="/view/<%= l.token %>"
-                title="Copy link"
-                aria-label="Copy link"
-              >
-                <%- include('../components/icon', { name: 'copy' }) %>
-              </button>
+              <% if (state === 'Active') { %>
+                <a class="btn" href="<%= base %>/links/<%= l.id %>/share"><%- include('../components/icon',{name:'share-2'}) %> Share</a>
+              <% } %>
               <button
                 class="iconbtn"
                 hx-get="<%= base %>/links/<%= l.id %>/edit"

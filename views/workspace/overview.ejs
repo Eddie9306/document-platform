@@ -3,12 +3,17 @@
     <h1>Workspace overview</h1>
     <p>Document performance across <%= access.workspace.name %>.</p>
   </div>
+  <div class="actions">
+  <% if (access.role !== 'Member') { %>
+    <%- include('../components/action', {primary:false,url:base+'/rooms/modals/create',icon:'folder-plus',label:'Create room'}) %>
+  <% } %>
   <%- include('../components/action', {
     primary: true,
-    url: base + '/modals/upload',
-    icon: 'upload',
-    label: 'Upload document'
+    url: base + (s.docs.some(d => d.status === 'READY') ? '/modals/share' : '/modals/upload'),
+    icon: 'share-2',
+    label: 'Share a document'
   }) %>
+  </div>
 </div>
 <div class="sectiontitle">
   <h2>At a glance</h2>

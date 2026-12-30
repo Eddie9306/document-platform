@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  ForbiddenException,
+  ServiceUnavailableException,
   NotFoundException,
 } from "@nestjs/common";
 import { isEmail } from "class-validator";
@@ -11,7 +13,11 @@ import { hashPassword } from "../identity/password";
 import { field } from "../shared/field";
 import { linkView } from "./share-link-view";
 
-import type { WorkspaceAccess } from "../identity/identity.service";
+import { ResendService } from "../infrastructure/email/resend.service";
+import {
+  emailAddress,
+  type WorkspaceAccess,
+} from "../identity/identity.service";
 
 export const sampleToken = "northline-preview";
 function expiration(input: unknown) {
@@ -24,7 +30,10 @@ function expiration(input: unknown) {
 }
 @Injectable()
 export class SharingService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly mail: ResendService,
+  ) {}
   private async settings(
     body: Record<string, string>,
     currentHash: string | null = null,
@@ -98,7 +107,7 @@ export class SharingService {
   ) {
     const workspaceId = access.workspace.id;
     const settings = await this.settings(body);
-    await this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx) => {
       const doc = await tx.document.findFirst({
         where: {
           id: documentId,
@@ -126,7 +135,55 @@ export class SharingService {
           documentId,
         },
       });
+      return link.id;
     });
+  }
+
+  async distribution(workspaceId: string, id: string) {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const row = await this.db.shareLink.findFirst({
+      where: {
+        id,
+        revoked: false,
+        OR: [{ expires: null }, { expires: { gte: today } }],
+        document: { workspaceId, status: "READY", requestItemId: null },
+      },
+      include: { document: { select: { name: true } } },
+    });
+    if (!row) throw new NotFoundException("This link is unavailable.");
+    const url = new URL(
+      "/view/" + row.token,
+      process.env.PUBLIC_APP_URL || "http://127.0.0.1:3000",
+    ).href;
+    return {
+      sharedLink: linkView(row),
+      documentName: row.document.name,
+      publicUrl: url,
+    };
+  }
+
+  async emailLink(access: WorkspaceAccess, id: string, input: unknown) {
+    if (!access.user.emailVerifiedAt)
+      throw new ForbiddenException(
+        "Verify your account email before sending a link.",
+      );
+    const recipient = emailAddress(input);
+    const { sharedLink, publicUrl } = await this.distribution(
+      access.workspace.id,
+      id,
+    );
+    if (
+      sharedLink.allowedEmails?.length &&
+      !sharedLink.allowedEmails.includes(recipient)
+    )
+      throw new BadRequestException(
+        "Choose an email on the link’s recipient list.",
+      );
+    if (!(await this.mail.sendSharedLink(recipient, publicUrl)))
+      throw new ServiceUnavailableException(
+        "Email could not be sent. Check your sender configuration or copy the link.",
+      );
   }
 
   async update(

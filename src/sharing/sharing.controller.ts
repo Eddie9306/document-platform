@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Req,
@@ -36,8 +37,38 @@ export class SharingController {
     const doc = this.view.store.doc(id);
     if (doc.status !== "READY")
       throw new BadRequestException("Wait for the preview before sharing.");
-    await this.sharing.create(this.view.access, doc.id, b);
-    return this.view.done(res, "/documents/" + id, "Share link created");
+    const linkId = await this.sharing.create(this.view.access, doc.id, b);
+    return this.view.done(
+      res,
+      "/links/" + linkId + "/share",
+      "Share link created",
+    );
+  }
+
+  @Get("links/:id/share")
+  async distribute(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const data = await this.sharing.distribution(
+      this.view.access.workspace.id,
+      id,
+    );
+    return this.view.page(res, "Share document", "distribute", data);
+  }
+
+  @Post("links/:id/email")
+  async email(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body("email") email: unknown,
+    @Res() res: Response,
+  ) {
+    await this.sharing.emailLink(this.view.access, id, email);
+    return this.view.done(
+      res,
+      "/links/" + id + "/share",
+      "Email accepted for delivery",
+    );
   }
 
   @Patch("links/:id")

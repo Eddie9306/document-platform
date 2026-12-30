@@ -1,4 +1,5 @@
 <%
+  const readyDocs = s.docs.filter(d => d.status === "READY");
   const titles = {
     room: 'Create a client room',
     share: link ? 'Edit share link' : 'Create share link',
@@ -11,7 +12,7 @@
   };
   const urls = {
     room: '/rooms',
-    share: link ? '/links/' + link.id : '/documents/' + (doc?.id || s.docs[0]?.id) + '/links',
+    share: link ? '/links/' + link.id : '/documents/' + (doc?.id || readyDocs[0]?.id) + '/links',
     upload: '/documents/uploads',
     folder: '/folders',
     rename: '/documents/' + doc?.id,
@@ -24,7 +25,7 @@
 %>
 <dialog
   aria-labelledby="dialog-title"
-  x-data="{audience:'<%= link?.allowedEmails?.length ? 'restricted' : link?.email ? 'collect' : 'open' %>',protect:<%= Boolean(link?.secret) %>,expire:<%= Boolean(link?.expires) %>,documentId:'<%= doc?.id || s.docs[0]?.id %>'}"
+  x-data="{audience:'<%= link?.allowedEmails?.length ? 'restricted' : link?.email ? 'collect' : 'open' %>',protect:<%= Boolean(link?.secret) %>,expire:<%= Boolean(link?.expires) %>,documentId:'<%= doc?.id || readyDocs[0]?.id %>'}"
   x-init="$el.showModal()"
   @click="if($event.target===$el)$el.close()"
   @close="$el.remove()"
@@ -43,16 +44,17 @@
     <% } else { %>
       hx-<%= method %>="<%= base + urls[kind] %>"
     <% } %>
-    <% if (kind === 'share' && !doc) { %>@htmx:config-request.camel="$event.detail.path='<%= base %>/documents/'+documentId+'/links'"
+    <% if (kind === 'share' && !doc) { %>@htmx:config-request.camel.self="$event.detail.path='<%= base %>/documents/'+documentId+'/links'"
     <% } %>
   >
     <% if (kind === 'share' && !doc) { %>
       <label>Document<select x-model="documentId">
-          <% for (const d of s.docs) { %>
+          <% for (const d of readyDocs) { %>
             <option value="<%= d.id %>"><%= d.name %></option>
           <% } %>
         </select>
       </label>
+      <button class="textlink" type="button" hx-get="<%= base %>/modals/upload" hx-target="#modal">Upload a new document</button>
     <% } %>
     <% if (kind === 'room') { %>
       <p id="room-name-hint">Choose a name your client will recognize. After creation, add documents and invite recipients.</p>

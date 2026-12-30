@@ -53,6 +53,7 @@ test("workspace identity, private document uploads and Office previews", async (
   // Capture provider requests on loopback; the child process never uses a real sending key.
   const messages = [];
   const viewerMessages = [];
+  const sharedDocumentEmails = [];
   const roomMessages = [];
   const capture = http
     .createServer(async (req, res) => {
@@ -67,11 +68,13 @@ test("workspace identity, private document uploads and Office previews", async (
           }),
         );
 
-      (message.subject === "Verify your email to open a document"
-        ? viewerMessages
-        : message.subject === "Your private room invitation"
-          ? roomMessages
-          : messages
+      (message.subject === "A document was shared with you"
+        ? sharedDocumentEmails
+        : message.subject === "Verify your email to open a document"
+          ? viewerMessages
+          : message.subject === "Your private room invitation"
+            ? roomMessages
+            : messages
       ).push(message);
       res
         .writeHead(200, { "Content-Type": "application/json" })
@@ -999,6 +1002,29 @@ test("workspace identity, private document uploads and Office previews", async (
     where: { token: tokenPath.split("/").at(-1) },
   });
   const editPath = "/links/" + shared.id;
+  const sharePage = editPath + "/share";
+  assert.ok(
+    linkResponse.headers
+      .get("HX-Redirect")
+      .startsWith(alice.workspace + sharePage + "?"),
+  );
+  const sharingOptions = await (await own(sharePage)).text();
+  assert.ok(sharingOptions.includes('value="' + origin + tokenPath + '"'));
+  assert.ok(
+    sharingOptions.includes(
+      "https://wa.me/?text=" +
+        encodeURIComponent("Here is the document link: " + origin + tokenPath),
+    ),
+  );
+  assert.equal(
+    (await request(bob.workspace + sharePage, { cookie: bob.cookie })).status,
+    404,
+  );
+  const emailDocument = (email) =>
+    own(editPath + "/email", { method: "POST", body: { email } });
+  assert.equal((await emailDocument("client@example.test")).status, 200);
+  assert.deepEqual(sharedDocumentEmails[0].to, ["client@example.test"]);
+  assert.ok(sharedDocumentEmails[0].text.endsWith(origin + tokenPath));
   const auditWhere = { workspaceId, targetId: shared.id };
   const createdEvent = await db.auditEvent.findFirstOrThrow({
     where: auditWhere,
@@ -1056,6 +1082,8 @@ test("workspace identity, private document uploads and Office previews", async (
   );
   assert.equal(await db.auditEvent.count({ where: auditWhere }), 1);
   assert.equal((await changeLink(restricted)).status, 200);
+  assert.equal((await emailDocument("outside@example.test")).status, 400);
+  assert.equal(sharedDocumentEmails.length, 1);
   const updatedEvent = await db.auditEvent.findFirstOrThrow({
     where: { ...auditWhere, action: "SHARE_LINK_UPDATED" },
   });
@@ -1464,6 +1492,8 @@ test("workspace identity, private document uploads and Office previews", async (
     where: { id: shared.id },
     data: { expires: new Date(0) },
   });
+  assert.equal((await own(sharePage)).status, 404);
+  assert.equal((await emailDocument("ana@example.test")).status, 404);
   assert.equal((await request(tokenPath)).status, 410);
   assert.equal(
     (await request(tokenPath + "/content", { cookie: visitor })).status,
