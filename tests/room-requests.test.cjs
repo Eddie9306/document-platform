@@ -34,3 +34,46 @@ test("a workspace member cannot list private assignments or read submitted files
     (error) => error.getStatus() === 403,
   );
 });
+
+test("request verification requires the assigned address and discards an undelivered key", async () => {
+  const {
+    RequestAccessService,
+  } = require("../dist/rooms/request-access.service");
+  const updates = [];
+  const sent = [];
+  const service = new RequestAccessService(
+    {
+      documentRequest: {
+        updateMany: async (args) => {
+          updates.push(args);
+          return { count: 1 };
+        },
+      },
+    },
+    {
+      sendViewerVerification: async (...args) => {
+        sent.push(args);
+        return false;
+      },
+    },
+  );
+  await service.send("request-id", "Recipient@example.test");
+  const filter = updates[0].where.AND[1];
+  assert.equal(filter.email, "recipient@example.test");
+  assert.equal(filter.publicToken, "request-id");
+  assert.deepEqual(sent[0].slice(0, 2), [
+    "recipient@example.test",
+    "request-id",
+  ]);
+  assert.equal(sent[0][3], "request");
+  assert.notEqual(updates[0].data.verificationDigest, sent[0][2]);
+  assert.deepEqual(updates[1].where, {
+    publicToken: "request-id",
+    verificationDigest: updates[0].data.verificationDigest,
+  });
+  assert.equal(updates[1].data.verificationDigest, null);
+  assert.throws(
+    () => service.session("request-id", "folio_room=" + "a".repeat(64)),
+    (error) => error.getStatus() === 403,
+  );
+});

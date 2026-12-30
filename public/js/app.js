@@ -128,7 +128,7 @@ document.addEventListener("submit", async (event) => {
     if (!start.ok)
       throw Error(
         (await start.json().catch(() => null))?.message ||
-          "Upload is unavailable. Refresh the room and check your access.",
+          "Upload is unavailable. Refresh the page and check your access.",
       );
     const { id, upload } = await start.json();
     const data = new FormData();

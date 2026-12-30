@@ -35,6 +35,7 @@ enum Plan {
 }
 
 model Workspace {
+  requests        DocumentRequest[]
   rooms           ClientRoom[]
   auditEvents     AuditEvent[]
   plan            Plan                @default(FREE)
@@ -354,20 +355,27 @@ enum SubmissionReview {
 }
 
 model DocumentRequest {
-  openingNoticeAt DateTime?
-  reminderAt      DateTime?
-  id              String        @id @default(uuid()) @db.Uuid
-  workspaceId     String        @db.Uuid
-  roomId          String        @db.Uuid
-  room            ClientRoom    @relation(fields: [workspaceId, roomId], references: [workspaceId, id], onDelete: Cascade)
+  workspace             Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  publicToken           String        @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  verificationDigest    String?       @db.Char(64)
+  verificationExpiresAt DateTime?
+  sessionDigest         String?       @db.Char(64)
+  sessionExpiresAt      DateTime?
+  accessRevokedAt       DateTime?
+  openingNoticeAt       DateTime?
+  reminderAt            DateTime?
+  id                    String        @id @default(uuid()) @db.Uuid
+  workspaceId           String        @db.Uuid
+  roomId                String?       @db.Uuid
+  room                  ClientRoom?   @relation(fields: [workspaceId, roomId], references: [workspaceId, id], onDelete: Cascade)
   // Keep the original assignment when a recipient is revoked and later reinvited.
-  grantId         String        @db.Uuid
-  email           String        @db.VarChar(254)
-  title           String        @db.VarChar(100)
-  dueDate         DateTime?     @db.Date
-  status          RequestState  @default(DRAFT)
-  createdAt       DateTime      @default(now())
-  items           RequestItem[]
+  grantId               String?       @db.Uuid
+  email                 String        @db.VarChar(254)
+  title                 String        @db.VarChar(100)
+  dueDate               DateTime?     @db.Date
+  status                RequestState  @default(DRAFT)
+  createdAt             DateTime      @default(now())
+  items                 RequestItem[]
 
   @@unique([workspaceId, id])
   @@index([workspaceId, status])

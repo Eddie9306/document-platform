@@ -17,6 +17,10 @@ import { PrismaService } from "../infrastructure/database/prisma.service";
 import { field } from "../shared/field";
 import { RoomsService } from "./rooms.service";
 
+import { RequestAccessService } from "./request-access.service";
+
+type RecipientScope = string | { publicToken: string };
+
 const items = {
   orderBy: { position: "asc" as const },
   include: {
@@ -42,14 +46,23 @@ export class RoomRequestsService {
     private readonly db: PrismaService,
     private readonly rooms: RoomsService,
     private readonly files: DocumentsService,
+    private readonly accessGrants: RequestAccessService,
   ) {}
 
-  list(access: WorkspaceAccess, roomId: string) {
+  list(access: WorkspaceAccess, roomId: string | null) {
     if (access.role === "Member") throw new ForbiddenException();
     return this.db.documentRequest.findMany({
       where: { roomId, workspaceId: access.workspace.id },
       include: { items },
       orderBy: { createdAt: "desc" },
+    });
+  }
+
+  detail(access: WorkspaceAccess, id: string) {
+    if (access.role === "Member") throw new ForbiddenException();
+    return this.db.documentRequest.findFirst({
+      where: { workspaceId: access.workspace.id, roomId: null, id },
+      include: { items },
     });
   }
 
@@ -60,7 +73,12 @@ export class RoomRequestsService {
       cookie,
     );
     return this.db.documentRequest.findMany({
-      where: { roomId, grantId, status: { in: ["OPEN", "COMPLETED"] } },
+      where: {
+        roomId,
+        grantId,
+        accessRevokedAt: null,
+        status: { in: ["OPEN", "COMPLETED"] },
+      },
       include: { items },
       orderBy: { createdAt: "desc" },
     });
@@ -82,7 +100,7 @@ export class RoomRequestsService {
 
   async create(
     access: WorkspaceAccess,
-    roomId: string,
+    roomId: string | null,
     body: Record<string, unknown>,
   ) {
     const title = field(body.title, "request title");
@@ -108,21 +126,31 @@ export class RoomRequestsService {
       throw new BadRequestException("Choose a valid due date.");
     if (body.action !== "open" && body.action !== "draft")
       throw new BadRequestException("Choose a request status.");
-    await this.db.$transaction(async (tx) => {
-      const workspaceId = await this.rooms.manage(tx, access, roomId);
-      const recipient = await tx.roomRecipient.findUnique({
-        where: { roomId_email: { roomId, email } },
-        select: { grantId: true },
-      });
-      if (!recipient)
+    return this.db.$transaction(async (tx) => {
+      const workspaceId = await this.rooms.manage(
+        tx,
+        access,
+        roomId ?? undefined,
+      );
+      const recipient = roomId
+        ? await tx.roomRecipient.findUnique({
+            where: { roomId_email: { roomId, email } },
+            select: { grantId: true },
+          })
+        : null;
+      if (roomId && !recipient)
         throw new BadRequestException("Choose an invited recipient.");
+      if (!roomId && body.action === "open" && !access.user.emailVerifiedAt)
+        throw new ForbiddenException(
+          "Verify your email before opening a request.",
+        );
       if (body.action === "open") await this.checkCapacity(tx, workspaceId);
-      await tx.documentRequest.create({
+      return tx.documentRequest.create({
         data: {
           roomId,
           workspaceId,
           email,
-          grantId: recipient.grantId,
+          grantId: recipient?.grantId,
           title,
           dueDate,
           status: body.action === "open" ? "OPEN" : "DRAFT",
@@ -136,14 +164,22 @@ export class RoomRequestsService {
 
   async change(
     access: WorkspaceAccess,
-    roomId: string,
+    roomId: string | null,
     id: string,
     action: unknown,
   ) {
     if (action !== "open" && action !== "cancel")
       throw new BadRequestException();
     await this.db.$transaction(async (tx) => {
-      const workspaceId = await this.rooms.manage(tx, access, roomId);
+      const workspaceId = await this.rooms.manage(
+        tx,
+        access,
+        action === "cancel" ? undefined : (roomId ?? undefined),
+      );
+      if (!roomId && action === "open" && !access.user.emailVerifiedAt)
+        throw new ForbiddenException(
+          "Verify your email before opening a request.",
+        );
       if (action === "open") await this.checkCapacity(tx, workspaceId);
       const result = await tx.documentRequest.updateMany({
         where: {
@@ -161,18 +197,35 @@ export class RoomRequestsService {
     });
   }
 
+  async publicDetail(publicToken: string, cookie?: string) {
+    return this.db.documentRequest.findFirst({
+      where: this.accessGrants.session(publicToken, cookie),
+      include: { items },
+    });
+  }
+
+  private async recipientFilter(
+    tx: Prisma.TransactionClient,
+    scope: RecipientScope,
+    cookie?: string,
+  ): Promise<Prisma.DocumentRequestWhereInput> {
+    if (typeof scope !== "string")
+      return this.accessGrants.session(scope.publicToken, cookie);
+    const grant = await this.rooms.verifiedRecipient(tx, scope, cookie);
+    return { roomId: scope, grantId: grant.grantId, accessRevokedAt: null };
+  }
   private async uploadAccess(
     tx: Prisma.TransactionClient,
-    roomId: string,
+    scope: RecipientScope,
     itemId: string,
     cookie: string | undefined,
     id?: string,
   ) {
-    const grant = await this.rooms.verifiedRecipient(tx, roomId, cookie);
+    const recipient = await this.recipientFilter(tx, scope, cookie);
     const item = await tx.requestItem.findFirst({
       where: {
         id: itemId,
-        request: { roomId, grantId: grant.grantId, status: "OPEN" },
+        request: { ...recipient, status: "OPEN" },
       },
       include: { documents: items.include.documents },
     });
@@ -195,33 +248,49 @@ export class RoomRequestsService {
   }
 
   async begin(
-    roomId: string,
+    scope: RecipientScope,
     itemId: string,
     cookie: string | undefined,
     body: { filename?: string; size?: number },
   ) {
-    const workspaceId = await this.uploadAccess(
-      this.db,
-      roomId,
-      itemId,
-      cookie,
-    );
-    return this.files.begin(
-      workspaceId,
-      null,
-      { filename: body.filename, size: body.size },
-      {
-        itemId,
-        authorize: async (tx) => {
-          await this.uploadAccess(tx, roomId, itemId, cookie);
+    const workspaceId = await this.uploadAccess(this.db, scope, itemId, cookie);
+    try {
+      return await this.files.begin(
+        workspaceId,
+        null,
+        { filename: body.filename, size: body.size },
+        {
+          itemId,
+          authorize: async (tx) => {
+            await this.uploadAccess(tx, scope, itemId, cookie);
+          },
         },
-      },
-    );
+      );
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        const details = error.getResponse();
+        if (
+          typeof details === "object" &&
+          "code" in details &&
+          details.code === "QUOTA_EXCEEDED"
+        ) {
+          throw new ConflictException(
+            "This file exceeds upload capacity. Try a smaller PDF or contact the requester.",
+          );
+        }
+      }
+      throw error;
+    }
   }
-  async complete(roomId: string, itemId: string, id: string, cookie?: string) {
+  async complete(
+    scope: RecipientScope,
+    itemId: string,
+    id: string,
+    cookie?: string,
+  ) {
     const workspaceId = await this.uploadAccess(
       this.db,
-      roomId,
+      scope,
       itemId,
       cookie,
       id,
@@ -229,13 +298,13 @@ export class RoomRequestsService {
     await this.files.complete(workspaceId, id, null, {
       itemId,
       authorize: async (tx) => {
-        await this.uploadAccess(tx, roomId, itemId, cookie, id);
+        await this.uploadAccess(tx, scope, itemId, cookie, id);
       },
     });
   }
   async review(
     access: WorkspaceAccess,
-    roomId: string,
+    roomId: string | null,
     id: string,
     decision: unknown,
     comment: unknown,
@@ -244,8 +313,12 @@ export class RoomRequestsService {
       throw new BadRequestException();
     const reviewNote =
       decision === "reject" ? field(comment, "correction note", 500) : null;
-    await this.db.$transaction(async (tx) => {
-      const workspaceId = await this.rooms.manage(tx, access, roomId);
+    return this.db.$transaction(async (tx) => {
+      const workspaceId = await this.rooms.manage(
+        tx,
+        access,
+        roomId ?? undefined,
+      );
       const doc = await tx.document.findFirst({
         where: {
           workspaceId,
@@ -276,9 +349,10 @@ export class RoomRequestsService {
           where: { id: requestId },
           data: { status: "COMPLETED" },
         });
+      return requestId;
     });
   }
-  async staffFile(access: WorkspaceAccess, roomId: string, id: string) {
+  async staffFile(access: WorkspaceAccess, roomId: string | null, id: string) {
     if (access.role === "Member") throw new ForbiddenException();
     const doc = await this.db.document.findFirst({
       where: {
@@ -291,15 +365,14 @@ export class RoomRequestsService {
     if (!doc?.requestItemId) throw new NotFoundException();
     return this.files.content(access.workspace.id, id, doc.requestItemId);
   }
-  async visitorFile(roomId: string, id: string, cookie?: string) {
-    const grant = await this.rooms.verifiedRecipient(this.db, roomId, cookie);
+  async visitorFile(roomId: RecipientScope, id: string, cookie?: string) {
+    const recipient = await this.recipientFilter(this.db, roomId, cookie);
     const doc = await this.db.document.findFirst({
       where: {
         id,
         requestItem: {
           request: {
-            roomId,
-            grantId: grant.grantId,
+            ...recipient,
             status: { in: ["OPEN", "COMPLETED"] },
           },
         },

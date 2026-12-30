@@ -82,11 +82,11 @@ export class ResendService {
     email: string,
     linkToken: string,
     key: string,
-    target: "document" | "room" = "document",
+    target: "document" | "room" | "request" = "document",
   ) {
     try {
       const url = new URL(
-        (target === "room" ? "/room/" : "/view/") +
+        (target === "document" ? "/view/" : "/" + target + "/") +
           linkToken +
           "/access/verify",
         process.env.PUBLIC_APP_URL,
@@ -97,11 +97,15 @@ export class ResendService {
       const subject =
         target === "room"
           ? "Your private room invitation"
-          : "Verify your email to open a document";
+          : target === "request"
+            ? "Verify your email to open a document request"
+            : "Verify your email to open a document";
       const instructions =
         target === "room"
           ? "Open the invitation and confirm your email to view the private client room."
-          : "Open the link below and confirm to view the shared document.";
+          : target === "request"
+            ? "Confirm your email address to open your assigned checklist."
+            : "Open the link below and confirm to view the shared document.";
       const html = await renderFile(
         join(process.cwd(), "views/emails/account-link.ejs"),
         {
@@ -192,20 +196,18 @@ export class ResendService {
 
   async sendRequestNotice(
     email: string,
-    roomId: string,
+    publicToken: string,
     requestId: string,
     reminder: boolean,
   ) {
-    const url = new URL(
-      "/room/" + roomId + "?tab=requests",
-      process.env.PUBLIC_APP_URL,
-    ).href;
+    const url = new URL("/request/" + publicToken, process.env.PUBLIC_APP_URL)
+      .href;
     const subject = reminder
       ? "Reminder: documents are due"
       : "You have a document request";
     const instructions = reminder
-      ? "Your room has an outstanding document request. Open Requests to see which PDFs are still needed."
-      : "Your team has requested documents. Open your private room and select Requests to see your checklist.";
+      ? "Open your request to see which PDFs are still needed."
+      : "Open your private request to see your checklist.";
     const html = await renderFile(
       join(process.cwd(), "views/emails/account-link.ejs"),
       {
@@ -215,7 +217,7 @@ export class ResendService {
         instructions,
         expires: null,
         footer: "This email concerns a request assigned to you.",
-        action: "Open client room",
+        action: "Open request",
       },
     );
     return this.deliver(

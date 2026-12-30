@@ -46,15 +46,87 @@ test("workspace identity, private document uploads and Office previews", async (
       await db.$disconnect();
     }
   });
-  execFileSync("./node_modules/.bin/prisma", ["migrate", "deploy"], {
-    env,
-    stdio: "pipe",
+  // Exercise the upgrade from populated room requests before testing the HTTP flow.
+  const fs = require("node:fs");
+  const { join, basename } = require("node:path");
+  const prior = fs.mkdtempSync(
+    join(require("node:os").tmpdir(), "folio-migration-"),
+  );
+  t.after(() => fs.rmSync(prior, { recursive: true, force: true }));
+  fs.cpSync("prisma", prior, {
+    recursive: true,
+    filter: (path) =>
+      !/^\d{14}_/.test(basename(path)) ||
+      basename(path) < "20261229120000_workspace_requests",
   });
+  const deploy = (file) =>
+    execFileSync(
+      "./node_modules/.bin/prisma",
+      ["migrate", "deploy", "--schema", file],
+      { env, stdio: "pipe" },
+    );
+  deploy(join(prior, "schema.prisma"));
+  const legacyWorkspace = await db.workspace.create({
+    data: { name: "Migration fixture" },
+  });
+  const legacyRoom = await db.clientRoom.create({
+    data: { workspaceId: legacyWorkspace.id, name: "Legacy room" },
+  });
+  const legacyGrant = await db.roomRecipient.create({
+    data: { roomId: legacyRoom.id, email: "existing@example.test" },
+  });
+  const oldId = randomUUID(),
+    removedId = randomUUID();
+  for (const [id, grant] of [
+    [oldId, legacyGrant.grantId],
+    [removedId, randomUUID()],
+  ]) {
+    await db.$executeRaw`INSERT INTO "DocumentRequest" (id,"workspaceId","roomId","grantId",email,title,status)
+      VALUES (${id}::uuid,${legacyWorkspace.id}::uuid,${legacyRoom.id}::uuid,${grant}::uuid,${legacyGrant.email},'Original checklist','COMPLETED')`;
+  }
+  const legacyItem = await db.requestItem.create({
+    data: {
+      workspaceId: legacyWorkspace.id,
+      requestId: oldId,
+      label: "Signed PDF",
+      position: 0,
+    },
+  });
+  const legacyFile = await db.document.create({
+    data: {
+      workspaceId: legacyWorkspace.id,
+      requestItemId: legacyItem.id,
+      name: "Signed PDF",
+      filename: "signed.pdf",
+      format: "pdf",
+      size: 123,
+      status: "READY",
+      review: "APPROVED",
+    },
+  });
+  deploy("prisma/schema.prisma");
+  const migrated = await db.documentRequest.findUniqueOrThrow({
+    where: { id: oldId },
+    include: { items: { include: { documents: true } } },
+  });
+  assert.equal(migrated.roomId, legacyRoom.id);
+  assert.equal(migrated.grantId, legacyGrant.grantId);
+  assert.equal(migrated.accessRevokedAt, null);
+  assert.ok(migrated.publicToken);
+  assert.equal(migrated.items[0].documents[0].id, legacyFile.id);
+  assert.equal(migrated.items[0].documents[0].review, "APPROVED");
+  assert.ok(
+    (await db.documentRequest.findUniqueOrThrow({ where: { id: removedId } }))
+      .accessRevokedAt,
+  );
+  await db.document.delete({ where: { id: legacyFile.id } });
+  await db.workspace.delete({ where: { id: legacyWorkspace.id } });
   // Capture provider requests on loopback; the child process never uses a real sending key.
   const messages = [];
   const viewerMessages = [];
   const sharedDocumentEmails = [];
   const roomMessages = [];
+  const requestVerifications = [];
   const capture = http
     .createServer(async (req, res) => {
       let body = "";
@@ -68,13 +140,15 @@ test("workspace identity, private document uploads and Office previews", async (
           }),
         );
 
-      (message.subject === "A document was shared with you"
-        ? sharedDocumentEmails
-        : message.subject === "Verify your email to open a document"
-          ? viewerMessages
-          : message.subject === "Your private room invitation"
-            ? roomMessages
-            : messages
+      (message.subject === "Verify your email to open a document request"
+        ? requestVerifications
+        : message.subject === "A document was shared with you"
+          ? sharedDocumentEmails
+          : message.subject === "Verify your email to open a document"
+            ? viewerMessages
+            : message.subject === "Your private room invitation"
+              ? roomMessages
+              : messages
       ).push(message);
       res
         .writeHead(200, { "Content-Type": "application/json" })
@@ -766,7 +840,7 @@ test("workspace identity, private document uploads and Office previews", async (
   });
   await Promise.all([requestNotices.process(), requestNotices.process()]);
   assert.deepEqual(sentNotifications, [
-    [roomEmail, roomId, privateRequest.id, false],
+    [roomEmail, privateRequest.publicToken, privateRequest.id, false],
   ]);
   await db.documentRequest.update({
     where: { id: privateRequest.id },
@@ -774,7 +848,7 @@ test("workspace identity, private document uploads and Office previews", async (
   });
   await Promise.all([requestNotices.process(), requestNotices.process()]);
   assert.deepEqual(sentNotifications.slice(1), [
-    [roomEmail, roomId, privateRequest.id, true],
+    [roomEmail, privateRequest.publicToken, privateRequest.id, true],
   ]);
   const itemPath = externalRoom + "/items/" + privateRequest.items[0].id;
   const startSubmission = (cookie, filename, target = itemPath) =>
@@ -793,8 +867,15 @@ test("workspace identity, private document uploads and Office previews", async (
   );
   assert.equal((await startSubmission(roomVisitor, "bad.doc")).status, 400);
   const originals = await db.document.count({ where: { workspaceId } });
-  const submitPdf = async (target = itemPath) => {
-    const reserved = await startSubmission(roomVisitor, "contract.pdf", target);
+  const submitPdf = async (
+    target = itemPath,
+    recipientCookie = roomVisitor,
+  ) => {
+    const reserved = await startSubmission(
+      recipientCookie,
+      "contract.pdf",
+      target,
+    );
     assert.equal(reserved.status, 201);
     const { id, upload } = await reserved.json();
     const data = new FormData();
@@ -809,13 +890,13 @@ test("workspace identity, private document uploads and Office previews", async (
           cookie: otherVisitorCookie,
         })
       ).status,
-      404,
+      recipientCookie === roomVisitor ? 404 : 403,
     );
     assert.equal(
       (
         await request(target + "/" + id + "/complete", {
           method: "POST",
-          cookie: roomVisitor,
+          cookie: recipientCookie,
         })
       ).status,
       200,
@@ -921,11 +1002,120 @@ test("workspace identity, private document uploads and Office previews", async (
     await db.document.count({ where: { workspaceId } }),
     originals + 3,
   );
-  for (let n = 0; n < 3; n++)
+  const collection = alice.workspace + "/requests";
+  const standaloneForm = {
+    ...requestForm,
+    title: "April invoice",
+    items: "Invoice PDF",
+    email: "accounting@example.test",
+    action: "open",
+  };
+  const createdRequest = await roomPost(collection, standaloneForm);
+  assert.equal(createdRequest.status, 303);
+  const standalone = await db.documentRequest.findFirstOrThrow({
+    where: { workspaceId, roomId: null },
+    include: { items: true },
+  });
+  const direct = "/request/" + standalone.publicToken;
+  const staffPage = createdRequest.headers.get("location");
+  assert.ok(
+    (
+      await (await request(staffPage, { cookie: alice.cookie })).text()
+    ).includes(direct),
+  );
+  assert.equal(
+    (
+      await request(bob.workspace + "/requests/" + standalone.id, {
+        cookie: bob.cookie,
+      })
+    ).status,
+    404,
+  );
+  const forwarded = await request(direct, { cookie: roomVisitor });
+  assert.equal(forwarded.status, 403);
+  assert.ok(!(await forwarded.text()).includes(standalone.title));
+  const askVerification = (email) =>
+    request(direct + "/access", { method: "POST", body: { email } });
+  const wrongAddress = await (
+    await askVerification("observer@example.test")
+  ).text();
+  assert.equal(requestVerifications.length, 0);
+  assert.equal(
+    await (await askVerification(standalone.email)).text(),
+    wrongAddress,
+  );
+  for (let i = 0; i < 100 && !requestVerifications.length; i++) await delay(20);
+  const verifyUrl = new URL(requestVerifications[0].text.split("\n").at(-1));
+  assert.equal(verifyUrl.pathname, direct + "/access/verify");
+  const confirmRequest = () =>
+    request(verifyUrl.pathname, {
+      method: "POST",
+      body: { key: verifyUrl.searchParams.get("key") },
+    });
+  const accessReply = await confirmRequest();
+  assert.equal(accessReply.status, 303);
+  const scopedCookie = accessReply.headers.get("set-cookie").split(";")[0];
+  assert.equal((await confirmRequest()).status, 403);
+  assert.ok(
+    (await (await request(direct, { cookie: scopedCookie })).text()).includes(
+      standalone.title,
+    ),
+  );
+  assert.equal(
+    (
+      await request("/request/" + privateRequest.publicToken, {
+        cookie: scopedCookie,
+      })
+    ).status,
+    403,
+  );
+  const directItem = direct + "/items/" + standalone.items[0].id;
+  const directDoc = await submitPdf(directItem, scopedCookie);
+  const submittedFile = "/submissions/" + directDoc + "/content";
+  assert.equal(
+    (await request(collection + submittedFile, { cookie: alice.cookie }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await request(direct + submittedFile, { cookie: roomVisitor })).status,
+    403,
+  );
+  assert.equal(
+    (
+      await roomPost(collection + "/submissions/" + directDoc + "/review", {
+        action: "approve",
+      })
+    ).status,
+    303,
+  );
+  assert.match(
+    await (await request(direct, { cookie: scopedCookie })).text(),
+    /Approved/,
+  );
+  assert.equal(
+    (await startSubmission(scopedCookie, "again.pdf", directItem)).status,
+    404,
+  );
+  await db.documentRequest.update({
+    where: { id: standalone.id },
+    data: { sessionExpiresAt: new Date(0) },
+  });
+  assert.equal(
+    (await request(direct + submittedFile, { cookie: scopedCookie })).status,
+    404,
+  );
+
+  for (let n = 0; n < 2; n++)
     assert.equal(
       (await roomPost(requestsPath, { ...requestForm, action: "open" })).status,
       303,
     );
+  const lastRequestSlot = await Promise.all([
+    roomPost(collection, standaloneForm),
+    roomPost(requestsPath, { ...requestForm, action: "open" }),
+  ]);
+  assert.deepEqual(lastRequestSlot.map((r) => r.status).sort(), [303, 409]);
   await quotaError(
     await roomPost(requestsPath, { ...requestForm, action: "open" }),
     "requests",
@@ -964,8 +1154,62 @@ test("workspace identity, private document uploads and Office previews", async (
   );
   assert.equal((await deadline("")).status, 303);
   assert.equal((await request(roomContent, { cookie: renewed })).status, 200);
+  assert.equal(
+    (
+      await roomPost(requestsPath, {
+        ...requestForm,
+        title: "Awaiting archive",
+        action: "open",
+      })
+    ).status,
+    303,
+  );
+  const archivedAssignment = await db.documentRequest.findFirstOrThrow({
+    where: { roomId, title: "Awaiting archive" },
+  });
+  const archiveVerify =
+    "/request/" + archivedAssignment.publicToken + "/access";
+  await request(archiveVerify, { method: "POST", body: { email: roomEmail } });
+  for (let i = 0; i < 100 && requestVerifications.length < 2; i++)
+    await delay(20);
+  const archiveKey = new URL(
+    requestVerifications.at(-1).text.split("\n").at(-1),
+  ).searchParams.get("key");
   assert.equal((await roomPost(roomPath + "/archive")).status, 303);
   assert.equal((await request(roomContent, { cookie: renewed })).status, 404);
+  assert.equal(
+    (
+      await request(archiveVerify + "/verify", {
+        method: "POST",
+        body: { key: archiveKey },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await db.documentRequest.findUniqueOrThrow({
+        where: { id: archivedAssignment.id },
+      })
+    ).status,
+    "OPEN",
+  );
+  assert.equal(
+    (
+      await roomPost(requestsPath + "/" + archivedAssignment.id + "/state", {
+        action: "cancel",
+      })
+    ).status,
+    303,
+  );
+  assert.equal(
+    (
+      await db.documentRequest.findUniqueOrThrow({
+        where: { id: archivedAssignment.id },
+      })
+    ).status,
+    "CANCELED",
+  );
   const nextRoom = await request(roomsPath, {
     method: "POST",
     cookie: alice.cookie,

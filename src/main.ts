@@ -70,21 +70,26 @@ async function bootstrap() {
       message: "Too many email requests. Please try again later.",
     }),
   );
-  app.use(
+  for (const routes of [
     [
       "/view/:token/access",
       "/room/:id/access",
       "/app/:workspace/rooms/:id/invitations",
     ],
-    rateLimit({
-      windowMs: 15 * 60 * 1000,
-      limit: 30,
-      skip: (req) => req.method !== "POST",
-      standardHeaders: "draft-7",
-      legacyHeaders: false,
-      message: "Too many access attempts. Please try again later.",
-    }),
-  );
+    ["/request/:token/access"],
+  ]) {
+    app.use(
+      routes,
+      rateLimit({
+        windowMs: 15 * 60 * 1000,
+        limit: 30,
+        skip: (req) => req.method !== "POST",
+        standardHeaders: "draft-7",
+        legacyHeaders: false,
+        message: "Too many access attempts. Please try again later.",
+      }),
+    );
+  }
   await app.listen(
     Number(process.env.PORT || 3000),
     process.env.HOST || "127.0.0.1",

@@ -1,0 +1,19 @@
+<div class="heading"><h1>Request documents</h1></div>
+<section class="panel formpanel">
+  <h2>New request</h2>
+  <form method="post" action="<%= base %>/requests" hx-post="<%= base %>/requests">
+    <label>Request title<input name="title" maxlength="100" required placeholder="e.g. April invoice"></label>
+    <label>Recipient email<input name="email" type="email" maxlength="254" required></label>
+    <label>PDF documents to request (one per line)
+      <textarea name="items" rows="3" maxlength="2500" placeholder="Signed agreement&#10;April invoice" required></textarea>
+    </label>
+    <label>Due date (optional)<input name="dueDate" type="date"></label>
+    <div class="actions"><button class="btn primary" name="action" value="open">Open request</button><button class="btn" name="action" value="draft">Save draft</button></div>
+  </form>
+</section>
+<section class="panel formpanel"><h2>Standalone requests</h2>
+  <% if (!requests.length) { %><p>No requests yet.</p><% } %>
+  <% for (const request of requests) { %>
+    <p><a class="textlink" href="<%= base %>/requests/<%= request.id %>"><%= request.title %></a> · <%= request.email %> · <%= request.status.toLowerCase() %></p>
+  <% } %>
+</section>

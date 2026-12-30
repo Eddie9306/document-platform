@@ -1,4 +1,4 @@
-<% if (staff && manage) { %>
+<% if (staff && manage && !locals.standalone) { %>
   <section class="panel formpanel">
     <h2>Request documents</h2>
     <% if (!room.recipients.length) { %>
@@ -10,7 +10,9 @@
           <option value="">Choose a recipient</option>
           <% for (const r of room.recipients) { %><option><%= r.email %></option><% } %>
         </select></label>
-        <label>Required PDFs (one per line)<textarea name="items" rows="4" maxlength="2500" required></textarea></label>
+        <label>PDF documents to request (one per line)
+          <textarea name="items" rows="3" maxlength="2500" placeholder="Signed agreement&#10;April invoice" required></textarea>
+        </label>
         <label>Due date (optional)<input name="dueDate" type="date"></label>
         <div class="actions"><button class="btn primary" name="action" value="open">Open request</button>
           <button class="btn" name="action" value="draft">Save draft</button></div>
@@ -18,11 +20,12 @@
     <% } %>
   </section>
 <% } %>
-<h2><%= staff ? 'Room requests' : 'Your requests' %></h2>
+<% if (!locals.standalone) { %><h2><%= staff ? 'Room requests' : 'Your requests' %></h2><% } %>
 <% if (!requests.length) { %><p>No requests yet.</p><% } %>
 <% for (const request of requests) { %>
   <section class="panel formpanel">
     <h3><%= request.title %></h3>
+    <% if (staff && !locals.standalone && request.status==='OPEN') { %><a class="textlink" href="/request/<%= request.publicToken %>">Open recipient link</a><% } %>
     <p><%= request.status.toLowerCase() %><% if (staff) { %> · <%= request.email %><% } %><% if (request.dueDate) { %> · Due <%= request.dueDate.toISOString().slice(0,10) %><% } %></p>
     <ul>
       <% for (const item of request.items) {
@@ -52,9 +55,9 @@
         </li>
       <% } %>
     </ul>
-    <% if (staff && manage && ['OPEN','DRAFT'].includes(request.status)) { %>
-      <form action="<%= url %>/requests/<%= request.id %>/state" hx-post="<%= url %>/requests/<%= request.id %>/state" method="post"><div class="actions">
-        <% if(request.status==='DRAFT') { %><button class="btn primary" name="action" value="open">Open request</button><% } %>
+    <% if (staff && (manage || locals.room?.archivedAt) && ['OPEN','DRAFT'].includes(request.status)) { %>
+      <form action="<%= locals.standalone ? url : url+'/requests' %>/<%= request.id %>/state" hx-post="<%= locals.standalone ? url : url+'/requests' %>/<%= request.id %>/state" method="post"><div class="actions">
+        <% if(manage && request.status==='DRAFT') { %><button class="btn primary" name="action" value="open">Open request</button><% } %>
         <button class="btn" name="action" value="cancel">Cancel request</button>
       </div></form>
     <% } %>

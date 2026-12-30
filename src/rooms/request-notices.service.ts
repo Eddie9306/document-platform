@@ -7,7 +7,7 @@ import {
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../infrastructure/database/prisma.service";
 import { ResendService } from "../infrastructure/email/resend.service";
-import { openRoom } from "./rooms.service";
+import { availableRequest } from "./request-access.service";
 
 @Injectable()
 export class RequestNoticesService
@@ -43,8 +43,8 @@ export class RequestNoticesService
       const today = new Date();
       today.setUTCHours(0, 0, 0, 0);
       const where: Prisma.DocumentRequestWhereInput = {
+        ...availableRequest(),
         status: "OPEN",
-        room: openRoom(),
         ...(reminder
           ? {
               reminderAt: null,
@@ -67,7 +67,7 @@ export class RequestNoticesService
         where,
         orderBy: { createdAt: "asc" },
         take: 20,
-        select: { id: true, email: true, roomId: true },
+        select: { id: true, email: true, publicToken: true },
       });
       for (const request of batch) {
         const claim = await this.db.documentRequest.updateMany({
@@ -80,7 +80,7 @@ export class RequestNoticesService
           claim.count &&
           !(await this.email.sendRequestNotice(
             request.email,
-            request.roomId,
+            request.publicToken,
             request.id,
             reminder,
           ))

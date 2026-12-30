@@ -9,9 +9,23 @@ import { RequestNoticesService } from "./request-notices.service";
 import { RoomRequestsService } from "./room-requests.service";
 import { RoomsService } from "./rooms.service";
 
+import { WorkspaceRequestsController } from "./workspace-requests.controller";
+import { RequestViewerController } from "./request-viewer.controller";
+import { RequestAccessService } from "./request-access.service";
+
 @Module({
   imports: [WorkspaceViewModule, DocumentsModule, PrismaModule, EmailModule],
-  controllers: [RoomsController, RoomViewerController],
-  providers: [RoomsService, RoomRequestsService, RequestNoticesService],
+  controllers: [
+    RoomsController,
+    RoomViewerController,
+    WorkspaceRequestsController,
+    RequestViewerController,
+  ],
+  providers: [
+    RoomsService,
+    RequestAccessService,
+    RoomRequestsService,
+    RequestNoticesService,
+  ],
 })
 export class RoomsModule {}

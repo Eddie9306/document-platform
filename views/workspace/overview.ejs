@@ -5,6 +5,7 @@
   </div>
   <div class="actions">
   <% if (access.role !== 'Member') { %>
+    <a class="btn" href="<%= base %>/requests">Request documents</a>
     <%- include('../components/action', {primary:false,url:base+'/rooms/modals/create',icon:'folder-plus',label:'Create room'}) %>
   <% } %>
   <%- include('../components/action', {

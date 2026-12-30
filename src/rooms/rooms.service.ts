@@ -147,11 +147,6 @@ export class RoomsService {
         where: { workspaceId_id: { workspaceId, id: roomId } },
         data: { archivedAt: new Date() },
       });
-      await tx.documentRequest.updateMany({
-        where: { roomId, status: { in: ["DRAFT", "OPEN"] } },
-        data: { status: "CANCELED" },
-      });
-      await tx.roomRecipient.deleteMany({ where: { roomId } });
     });
   }
 
@@ -256,6 +251,10 @@ export class RoomsService {
       await tx.documentRequest.updateMany({
         where: { roomId, email, status: { in: ["DRAFT", "OPEN"] } },
         data: { status: "CANCELED" },
+      });
+      await tx.documentRequest.updateMany({
+        where: { roomId, email, accessRevokedAt: null },
+        data: { accessRevokedAt: new Date() },
       });
       return tx.roomRecipient.deleteMany({ where: { roomId, email } });
     });

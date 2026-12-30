@@ -1,0 +1,14 @@
+<a class="textlink" href="<%= base %>/requests">← Requests</a>
+<div class="heading"><h1>Request details</h1></div>
+<%- include('../components/room-requests',{staff:true,manage:true,standalone:true,url:base+'/requests',requests:[request]}) %>
+<% if (request.status==='OPEN') { %>
+<section class="panel formpanel"><h2>Share request</h2>
+  <p>Only <%= request.email %> can verify access to this checklist.</p>
+  <label>Recipient link<input type="url" readonly id="share-url" value="<%= publicUrl %>"></label>
+  <div class="actions" x-data>
+    <button class="btn primary" data-share-action="copy">Copy link</button>
+    <a class="btn" href="https://wa.me/?text=<%= encodeURIComponent('Here is the request link: '+publicUrl) %>" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+    <button class="btn" data-share-action="native" x-cloak x-show="typeof navigator.share === 'function'">More sharing options</button>
+  </div>
+</section>
+<% } %>

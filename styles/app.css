@@ -32,6 +32,7 @@ body {
 a,
 button,
 input,
+textarea,
 select {
   transition:
     background-color 0.15s,
@@ -497,12 +498,18 @@ aside nav {
   display: none;
 }
 input,
+textarea,
 select {
   border: 1px solid #cdd1d7;
   border-radius: 5px;
   background: white;
   padding: 8px 10px;
   color: var(--ink);
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+  border-color: #858b96;
 }
 form label:not(.period, .search, .switch) {
   display: grid;
